@@ -20,9 +20,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * 접근성 서비스 — 사용자가 폰 설정의 "접근성 > 설치된 서비스"에서 허용했을 때만 동작한다.
  *
- * 하는 일은 두 가지뿐이다:
+ * 하는 일은 세 가지뿐이다:
  *   1) 보스가 나타났을 때 "화면 가운데 -> 오른쪽"으로 손가락을 durationMs 동안 미는 제스처 한 번.
  *   2) 보스 이름에 맞는 프리셋이 있으면 쿠키 탭 -> 프리셋 드롭다운 -> 프리셋 N -> X 닫기 순서로 탭 4번.
+ *   3) 부스러기 쟁탈전 의뢰 지도에서 포탈 4곳을 차례로 탭하고, 보상 팝업(채굴 성공!)이 확인됐을 때만 주황 X 로 닫기.
  * 화면 내용을 읽거나 밖으로 보내지 않는다. (화면 읽기는 MediaProjection + ML Kit 쪽에서 따로 한다.)
  */
 class AutoMoveAccessibilityService : AccessibilityService() {
@@ -55,6 +56,22 @@ class AutoMoveAccessibilityService : AccessibilityService() {
         const val SW_PRESET_ROW_STEP = 0.09267f      // ③ 줄 간격: 88.5px = 0.09267W (한 줄 위로 갈수록 +1칸)
         const val SW_CLOSE_X = 0.496f                // ④ 주황 X 닫기 버튼 중심 x: 473px = 0.496W
         const val SW_CLOSE_FROM_BOTTOM = 0.0712f     // ④ 주황 X 닫기 버튼 중심: 화면 아래에서 68px = 0.0712W
+
+        // -----------------------------------------------------------------
+        // 부스러기 쟁탈전 자동 수거: 의뢰 지도 아래쪽 포탈 4곳 탭 좌표
+        // (첨부 스크린샷 955x2048 실측, 화면 폭 W 기준 비율)
+        //  * 포탈 4곳은 아래쪽 패널에 붙어 있어 화면 "아래"에서부터 W 기준 비율.
+        //  * x 중심은 포탈 배지·남은 시간 상자 중심 실측: 394 / 553 / 712 / 862.5 px
+        //  * y 는 배지 가운데 1782px -> 화면 아래에서 266px = 0.2785W
+        //  * 닫기 X 는 프리셋 전환 시퀀스의 주황 X 와 같은 버튼이라 그대로 쓴다.
+        //    (SW_CLOSE_X = 0.496W, SW_CLOSE_FROM_BOTTOM = 0.0712W)
+        // -----------------------------------------------------------------
+        const val CRUMBS_SLOT1_X = 0.4126f
+        const val CRUMBS_SLOT2_X = 0.5791f
+        const val CRUMBS_SLOT3_X = 0.7455f
+        const val CRUMBS_SLOT4_X = 0.9031f
+        const val CRUMBS_SLOT_FROM_BOTTOM = 0.2785f
+        const val CRUMBS_SLOT_COUNT = 4
 
         // 탭 한 번 누르는 시간과 단계 사이 대기(ms)
         const val TAP_HOLD_MS = 60L
@@ -123,6 +140,37 @@ class AutoMoveAccessibilityService : AccessibilityService() {
             val svc = instance ?: return false
             return svc.performSwitchPresetSequence(presetNumber, afterClose)
         }
+
+        /**
+         * 시퀀스(프리셋 전환 / 쟁탈전 수거)가 겹치지 않도록 잠근다.
+         * 이미 다른 시퀀스가 돌고 있으면 false.
+         */
+        fun tryBeginSequence(): Boolean = isSequenceRunning.compareAndSet(false, true)
+
+        /** tryBeginSequence 로 잠근 시퀀스를 푼다. */
+        fun endSequence() {
+            isSequenceRunning.set(false)
+        }
+
+        /**
+         * 부스러기 쟁탈전 의뢰 지도 포탈(slot 1..4)의 화면 픽셀 좌표.
+         * 아래쪽 패널에 붙어 있어 y = H - 0.2785W 로 계산한다.
+         */
+        fun crumbsSlotPoint(slot: Int, w: Float, h: Float): Point {
+            val xs = floatArrayOf(CRUMBS_SLOT1_X, CRUMBS_SLOT2_X, CRUMBS_SLOT3_X, CRUMBS_SLOT4_X)
+            val idx = slot.coerceIn(1, CRUMBS_SLOT_COUNT) - 1
+            val x = xs[idx] * w
+            val y = h - CRUMBS_SLOT_FROM_BOTTOM * w
+            return Point(x.toInt(), y.toInt())
+        }
+
+        /** 의뢰 지도 포탈 4곳 탭 좌표 목록 (verify.py 가 같은 식으로 검증한다). */
+        fun crumbsSlotPoints(w: Float, h: Float): List<Point> =
+            (1..CRUMBS_SLOT_COUNT).map { crumbsSlotPoint(it, w, h) }
+
+        /** 보상 팝업(채굴 성공!)을 닫는 아래 가운데 주황 X 좌표. 프리셋 X 와 같은 버튼. */
+        fun crumbsClosePoint(w: Float, h: Float): Point =
+            Point((SW_CLOSE_X * w).toInt(), (h - SW_CLOSE_FROM_BOTTOM * w).toInt())
 
         /**
          * k번째(1..7) 프리셋 줄의 화면 픽셀 좌표.

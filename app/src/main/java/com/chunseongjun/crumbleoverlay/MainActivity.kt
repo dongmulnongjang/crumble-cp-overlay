@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CompoundButton
@@ -62,6 +63,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var spPresetTest: Spinner
     private lateinit var btnPresetTest: Button
     private var lastRulesSignature: String = ""
+
+    // 부스러기 쟁탈전 자동 수거 카드
+    private lateinit var switchCrumbsAuto: SwitchCompat
+    private lateinit var spCrumbsInterval: Spinner
+    private lateinit var tvLastCrumbsCollect: TextView
+    private lateinit var btnCrumbsTest: Button
+    private var updatingCrumbsUi = false
 
     private val captureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -121,6 +129,19 @@ class MainActivity : AppCompatActivity() {
         updateUi()
     }
 
+    private val crumbsSwitchListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        prefs.edit().putBoolean(Prefs.KEY_CRUMBS_AUTO_COLLECT, checked).apply()
+        if (checked && !AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+            Toast.makeText(
+                this,
+                "접근성 서비스에서 '동물농장 편해져라 얍'을 켜 주세요. 설정 화면으로 이동합니다.",
+                Toast.LENGTH_LONG
+            ).show()
+            openAccessibilitySettings()
+        }
+        updateUi()
+    }
+
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         runOnUiThread { updateUi() }
     }
@@ -156,6 +177,12 @@ class MainActivity : AppCompatActivity() {
         spPresetTest = findViewById(R.id.spPresetTest)
         btnPresetTest = findViewById(R.id.btnPresetTest)
 
+        // 부스러기 쟁탈전 자동 수거 카드
+        switchCrumbsAuto = findViewById(R.id.switchCrumbsAuto)
+        spCrumbsInterval = findViewById(R.id.spCrumbsInterval)
+        tvLastCrumbsCollect = findViewById(R.id.tvLastCrumbsCollect)
+        btnCrumbsTest = findViewById(R.id.btnCrumbsTest)
+
         findViewById<Button>(R.id.btnPermission).setOnClickListener { openOverlaySettings() }
         findViewById<Button>(R.id.btnStart).setOnClickListener { onStartClicked() }
         findViewById<Button>(R.id.btnStop).setOnClickListener { stopOverlay() }
@@ -185,6 +212,23 @@ class MainActivity : AppCompatActivity() {
         btnUseLastBoss.setOnClickListener { onUseLastBossClicked() }
         btnPresetTest.setOnClickListener { runPresetTest() }
 
+        // 부스러기 쟁탈전 자동 수거
+        switchCrumbsAuto.setOnCheckedChangeListener(crumbsSwitchListener)
+        spCrumbsInterval.adapter = buildCrumbsIntervalAdapter()
+        spCrumbsInterval.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (updatingCrumbsUi) return
+                val minutes = Prefs.CRUMBS_INTERVAL_CHOICES.getOrElse(position) {
+                    Prefs.DEFAULT_CRUMBS_INTERVAL_MIN
+                }
+                Prefs.setCrumbsIntervalMin(prefs, minutes)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {
+            }
+        }
+        btnCrumbsTest.setOnClickListener { runCrumbsTest() }
+
         rgMode.setOnCheckedChangeListener(modeListener)
     }
 
@@ -202,6 +246,14 @@ class MainActivity : AppCompatActivity() {
     private fun buildPresetAdapter(): ArrayAdapter<String> {
         val labels = ArrayList<String>()
         for (k in Prefs.PRESET_MIN..Prefs.PRESET_MAX) labels.add("프리셋 $k")
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        return adapter
+    }
+
+    private fun buildCrumbsIntervalAdapter(): ArrayAdapter<String> {
+        val labels = ArrayList<String>()
+        for (m in Prefs.CRUMBS_INTERVAL_CHOICES) labels.add(m.toString() + "분")
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         return adapter
@@ -341,6 +393,45 @@ class MainActivity : AppCompatActivity() {
             else "이미 프리셋 전환이 실행 중이에요.",
             Toast.LENGTH_LONG
         ).show()
+    }
+
+    // ---------------------------------------------------------------------
+    // 부스러기 쟁탈전 자동 수거
+    // ---------------------------------------------------------------------
+
+    private fun runCrumbsTest() {
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            Toast.makeText(
+                this,
+                "먼저 '접근성 서비스 허용'으로 서비스를 켜 주세요.",
+                Toast.LENGTH_LONG
+            ).show()
+            if (!AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+                openAccessibilitySettings()
+            }
+            return
+        }
+        if (!prefs.getBoolean(Prefs.KEY_RUNNING, false)) {
+            Toast.makeText(
+                this,
+                "먼저 2단계 '화면 인식 시작'을 눌러 주세요.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        try {
+            val intent = Intent(this, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_CRUMBS_TEST
+            }
+            startService(intent)
+            Toast.makeText(
+                this,
+                "쟁탈전 수거 테스트를 시작했어요. 의뢰 지도 화면이면 4곳을 차례로 확인해요.",
+                Toast.LENGTH_LONG
+            ).show()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "테스트를 시작하지 못했어요: ${t.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun rebuildBossRulesView(rules: List<BossRule>) {
@@ -608,5 +699,19 @@ class MainActivity : AppCompatActivity() {
             lastRulesSignature = signature
             rebuildBossRulesView(rules)
         }
+
+        // ---- 부스러기 쟁탈전 자동 수거 카드 ----
+        switchCrumbsAuto.setOnCheckedChangeListener(null)
+        switchCrumbsAuto.isChecked = Prefs.isCrumbsAutoCollectEnabled(prefs)
+        switchCrumbsAuto.setOnCheckedChangeListener(crumbsSwitchListener)
+
+        updatingCrumbsUi = true
+        val intervalIdx = Prefs.CRUMBS_INTERVAL_CHOICES.indexOf(Prefs.crumbsIntervalMin(prefs))
+        if (intervalIdx >= 0 && spCrumbsInterval.selectedItemPosition != intervalIdx) {
+            spCrumbsInterval.setSelection(intervalIdx)
+        }
+        updatingCrumbsUi = false
+
+        tvLastCrumbsCollect.text = "최근 수거: " + Prefs.lastCrumbsCollect(prefs)
     }
 }

@@ -42,7 +42,11 @@ data class OverlayModel(
     val bossVisible: Boolean = false,
     val accessibilityReady: Boolean = false,
     val presetAuto: Boolean = false,
-    val lastBossName: String = ""
+    val lastBossName: String = "",
+    val crumbsAuto: Boolean = false,
+    val crumbsLast: String = "",
+    val crumbsIntervalMin: Int = Prefs.DEFAULT_CRUMBS_INTERVAL_MIN,
+    val crumbsBusy: Boolean = false
 )
 
 /**
@@ -67,6 +71,7 @@ class OverlayView(
         fun onBossMoveDelta(deltaMs: Long)
         fun onBossMoveTest()
         fun onBossPresetToggle()
+        fun onCrumbsToggle()
     }
 
     private val density: Float = context.resources.displayMetrics.density
@@ -90,6 +95,8 @@ class OverlayView(
     private val tvBossStatus = TextView(context)
     private val btnPresetToggle = TextView(context)
     private val tvBossName = TextView(context)
+    private val btnCrumbsToggle = TextView(context)
+    private val tvCrumbsStatus = TextView(context)
 
     private var expanded = false
     private var lastModel: OverlayModel? = null
@@ -438,6 +445,50 @@ class OverlayView(
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
+
+        // 부스러기 쟁탈전 자동 수거: [쟁탈전 수거: ON/OFF] + 최근 수거 상태 한 줄
+        val crumbsDivider = View(context)
+        crumbsDivider.setBackgroundColor(Color.parseColor("#33FFFFFF"))
+        panel.addView(
+            crumbsDivider,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(8)
+            }
+        )
+
+        val crumbsRow = LinearLayout(context)
+        crumbsRow.orientation = LinearLayout.HORIZONTAL
+        crumbsRow.gravity = Gravity.CENTER_VERTICAL
+        crumbsRow.setPadding(0, dp(6), 0, 0)
+
+        btnCrumbsToggle.text = "쟁탈전 수거: OFF"
+        btnCrumbsToggle.textSize = 12f
+        btnCrumbsToggle.setTypeface(Typeface.DEFAULT_BOLD)
+        btnCrumbsToggle.gravity = Gravity.CENTER
+        btnCrumbsToggle.setPadding(dp(6), dp(2), dp(6), dp(2))
+        btnCrumbsToggle.setOnClickListener { listener.onCrumbsToggle() }
+        crumbsRow.addView(btnCrumbsToggle, LinearLayout.LayoutParams(0, dp(36), 1f))
+
+        panel.addView(
+            crumbsRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        tvCrumbsStatus.setTextColor(Color.parseColor("#94A3B8"))
+        tvCrumbsStatus.textSize = 11f
+        tvCrumbsStatus.setPadding(0, dp(4), 0, 0)
+        tvCrumbsStatus.maxLines = 1
+        tvCrumbsStatus.ellipsize = android.text.TextUtils.TruncateAt.END
+        panel.addView(
+            tvCrumbsStatus,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -623,6 +674,37 @@ class OverlayView(
                 tvBossStatus.setTextColor(Color.parseColor("#94A3B8"))
             }
         }
+
+        // 부스러기 쟁탈전 자동 수거 버튼·상태
+        btnCrumbsToggle.text = if (model.crumbsAuto) "쟁탈전 수거: ON" else "쟁탈전 수거: OFF"
+        btnCrumbsToggle.setTextColor(if (model.crumbsAuto) Color.WHITE else Color.parseColor("#CBD5E1"))
+        btnCrumbsToggle.background = if (model.crumbsAuto) {
+            roundedBg(
+                Color.parseColor("#14532D"),
+                Color.parseColor("#22C55E"),
+                dp(8),
+                dp(1)
+            )
+        } else {
+            roundedBg(
+                Color.parseColor("#2A3444"),
+                Color.parseColor("#475569"),
+                dp(8),
+                dp(1)
+            )
+        }
+        tvCrumbsStatus.text = when {
+            model.crumbsBusy -> "쟁탈전 수거 실행 중… (의뢰 지도 확인)"
+            model.crumbsLast.isEmpty() -> "최근 수거: 없음 · " + model.crumbsIntervalMin + "분마다"
+            else -> "최근 수거: " + model.crumbsLast + " · " + model.crumbsIntervalMin + "분마다"
+        }
+        tvCrumbsStatus.setTextColor(
+            when {
+                model.crumbsBusy -> Color.parseColor("#93C5FD")
+                model.crumbsAuto -> Color.parseColor("#CBD5E1")
+                else -> Color.parseColor("#94A3B8")
+            }
+        )
 
         val sb = StringBuilder()
         sb.append("인식 CP: ").append(model.cpText ?: "아직 못 읽음")

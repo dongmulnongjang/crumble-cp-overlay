@@ -31,6 +31,15 @@ object Prefs {
     const val KEY_BOSS_PRESET_RULES = "boss_preset_rules"       // [{"keyword":"늑대","preset":2}, ...] JSON 배열
     const val KEY_LAST_BOSS_NAME = "last_boss_name"             // 마지막으로 OCR 로 읽은 보스 이름
 
+    // ---- 부스러기 쟁탈전 자동 수거 (선택 기능 · 기본 OFF) ----
+    const val KEY_CRUMBS_AUTO_COLLECT = "crumbs_auto_collect_enabled" // 일정 시간마다 의뢰 지도 4곳 수거 (기본 false)
+    const val KEY_CRUMBS_INTERVAL_MIN = "crumbs_interval_min"         // 수거 간격(분): 10 / 20 / 30 / 60
+    const val KEY_LAST_CRUMBS_COLLECT = "last_crumbs_collect"         // 마지막 수거 상태 문자열 (예: "01:45 · 2곳 수거")
+
+    const val DEFAULT_CRUMBS_INTERVAL_MIN = 30
+    const val DEFAULT_CRUMBS_INTERVAL_MS = 30 * 60 * 1000L
+    val CRUMBS_INTERVAL_CHOICES = intArrayOf(10, 20, 30, 60)
+
     const val DEFAULT_BOSS_MOVE_MS = 2000L
     const val MIN_BOSS_MOVE_MS = 500L
     const val MAX_BOSS_MOVE_MS = 4000L
@@ -155,4 +164,35 @@ object Prefs {
     /** 저장된 규칙에서 바로 찾는 편의 함수. */
     fun findPresetForBoss(p: SharedPreferences, bossName: String): Int? =
         findPresetForBoss(bossName, getBossRules(p))
+
+    // ---------------------------------------------------------------------
+    // 부스러기 쟁탈전 자동 수거
+    // ---------------------------------------------------------------------
+
+    /** 부스러기 쟁탈전 자동 수거가 켜져 있는가? (기본 꺼짐) */
+    fun isCrumbsAutoCollectEnabled(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_CRUMBS_AUTO_COLLECT, false)
+
+    /** 수거 간격(분). 목록(10/20/30/60)에 없는 값이면 기본 30분. */
+    fun crumbsIntervalMin(p: SharedPreferences): Int {
+        val v = p.getInt(KEY_CRUMBS_INTERVAL_MIN, DEFAULT_CRUMBS_INTERVAL_MIN)
+        return if (CRUMBS_INTERVAL_CHOICES.contains(v)) v else DEFAULT_CRUMBS_INTERVAL_MIN
+    }
+
+    fun setCrumbsIntervalMin(p: SharedPreferences, minutes: Int) {
+        val v = if (CRUMBS_INTERVAL_CHOICES.contains(minutes)) minutes else DEFAULT_CRUMBS_INTERVAL_MIN
+        p.edit().putInt(KEY_CRUMBS_INTERVAL_MIN, v).apply()
+    }
+
+    /** 수거 간격(ms). */
+    fun crumbsIntervalMs(p: SharedPreferences): Long =
+        crumbsIntervalMin(p) * 60_000L
+
+    /** 마지막 수거 상태 문자열. 아직 없으면 "없음". */
+    fun lastCrumbsCollect(p: SharedPreferences): String =
+        p.getString(KEY_LAST_CRUMBS_COLLECT, "없음") ?: "없음"
+
+    fun setLastCrumbsCollect(p: SharedPreferences, text: String) {
+        p.edit().putString(KEY_LAST_CRUMBS_COLLECT, text).apply()
+    }
 }

@@ -33,6 +33,9 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import java.nio.ByteBuffer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToLong
 
 /**
@@ -45,6 +48,7 @@ class OverlayService : Service() {
 
         const val ACTION_START = "com.chunseongjun.crumbleoverlay.action.START"
         const val ACTION_STOP = "com.chunseongjun.crumbleoverlay.action.STOP"
+        const val ACTION_CRUMBS_TEST = "com.chunseongjun.crumbleoverlay.action.CRUMBS_TEST"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
 
@@ -104,6 +108,40 @@ class OverlayService : Service() {
         private const val BOSS_CONFIRM_FRAMES = 2
         private const val BOSS_CLEAR_FRAMES = 2
         private const val BOSS_MOVE_COOLDOWN_MS = 12000L
+
+        // -----------------------------------------------------------------
+        // 부스러기 쟁탈전 자동 수거 (선택 기능 · 기본 OFF)
+        //   - 화면 맨 위 "부스러기 쟁탈전 / 의뢰 지도" 글자를 OCR 로 확인해서
+        //     의뢰 지도 화면일 때만 포탈 4곳을 차례로 탭한다.
+        //   - 탭 뒤 가운데 보상 팝업("채굴 성공! / 점령한 포탈 / 획득한 보상")이
+        //     실제로 떴을 때만 아래 가운데 주황 X 로 닫는다.
+        //     ★ 팝업이 없으면 X 를 누르지 않는다 (의뢰 지도 화면에서는 그 X 가 화면을 닫아 버림).
+        //
+        //  * 상단 화면 확인 박스 (스크린샷 955x2048 실측, 화면 폭 W 기준 비율)
+        //      제목 "부스러기 쟁탈전" 픽셀 x 288..679, y 140..210
+        //      부제 "의뢰 지도"       픽셀 x 413..540, y 218..244
+        //      -> x 28.5%~72.5% of W, y 13.5%~26.5% of W (위에서부터)
+        //  * 보상 팝업 박스 (영상 프레임 f_04.jpg 540x1160 실측, 화면 가운데(H/2) 기준 W 비율)
+        //      "채굴 성공!"     y 397..427 (가운데에서 -0.339W .. -0.283W)
+        //      "점령한 포탈 ..." y 456..470 (가운데에서 -0.230W .. -0.204W)
+        //      "획득한 보상"     y 656..673 (가운데에서 +0.141W .. +0.172W)
+        //      -> x 5%~95% of W, y = H/2 + (-0.36W .. +0.20W)
+        // -----------------------------------------------------------------
+        private const val CRUMBS_GUARD_X0 = 0.285
+        private const val CRUMBS_GUARD_Y0 = 0.135
+        private const val CRUMBS_GUARD_X1 = 0.725
+        private const val CRUMBS_GUARD_Y1 = 0.265
+        private const val CRUMBS_POPUP_X0 = 0.05
+        private const val CRUMBS_POPUP_X1 = 0.95
+        private const val CRUMBS_POPUP_DY0 = -0.36
+        private const val CRUMBS_POPUP_DY1 = 0.20
+        private const val CRUMBS_MAX_SLOTS = 4
+        private const val CRUMBS_POPUP_SETTLE_MS = 900L   // 슬롯 탭 → 보상 팝업이 다 뜰 때까지
+        private const val CRUMBS_AFTER_CLOSE_MS = 600L    // 주황 X 탭 → 팝업이 닫혀 다음 슬롯 탭까지
+        private const val CRUMBS_NEXT_SLOT_MS = 300L      // 팝업이 없을 때 다음 슬롯까지
+        private const val CRUMBS_TICK_MS = 15000L         // 주기 확인 간격(15초)
+        private const val CRUMBS_GUARD_KEYWORDS = "부스러기,의뢰,쟁탈전"
+        private const val CRUMBS_POPUP_KEYWORDS = "채굴,성공,획득한,보상"
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -147,6 +185,13 @@ class OverlayService : Service() {
     private var noBossStreak = 0
     private var lastBossMoveAt = 0L
 
+    // 부스러기 쟁탈전 자동 수거 상태 (메인 스레드에서만 읽고 쓴다)
+    private var crumbsRunning = false
+    private var crumbsGen = 0
+    private var crumbsSlot = 1
+    private var crumbsCollected = 0
+    private var lastCrumbsAttemptAt = 0L
+
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
             Log.i(TAG, "MediaProjection stopped")
@@ -161,6 +206,10 @@ class OverlayService : Service() {
         } else if (key == Prefs.KEY_BOSS_AUTO || key == Prefs.KEY_BOSS_MOVE_MS) {
             refreshOverlay()
         } else if (key == Prefs.KEY_BOSS_PRESET_AUTO || key == Prefs.KEY_LAST_BOSS_NAME) {
+            refreshOverlay()
+        } else if (key == Prefs.KEY_CRUMBS_AUTO_COLLECT || key == Prefs.KEY_CRUMBS_INTERVAL_MIN ||
+            key == Prefs.KEY_LAST_CRUMBS_COLLECT
+        ) {
             refreshOverlay()
         }
     }
@@ -220,6 +269,12 @@ class OverlayService : Service() {
             prefs.edit().putBoolean(Prefs.KEY_BOSS_PRESET_AUTO, next).apply()
             refreshOverlay()
         }
+
+        override fun onCrumbsToggle() {
+            val next = !Prefs.isCrumbsAutoCollectEnabled(prefs)
+            prefs.edit().putBoolean(Prefs.KEY_CRUMBS_AUTO_COLLECT, next).apply()
+            refreshOverlay()
+        }
     }
 
     private val captureRunnable = object : Runnable {
@@ -231,6 +286,19 @@ class OverlayService : Service() {
                 Log.w(TAG, "capture failed", t)
             }
             if (running) workerHandler?.postDelayed(this, CAPTURE_INTERVAL_MS)
+        }
+    }
+
+    /** 15초마다 부스러기 쟁탈전 자동 수거가 때가 됐는지 확인한다. */
+    private val crumbsTickRunnable = object : Runnable {
+        override fun run() {
+            if (!running) return
+            try {
+                maybeAutoCrumbs()
+            } catch (t: Throwable) {
+                Log.w(TAG, "crumbs tick failed", t)
+            }
+            if (running) mainHandler.postDelayed(this, CRUMBS_TICK_MS)
         }
     }
 
@@ -253,6 +321,15 @@ class OverlayService : Service() {
         when (intent.action) {
             ACTION_STOP -> {
                 stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_CRUMBS_TEST -> {
+                if (running) {
+                    mainHandler.post { startCrumbsSequence(true) }
+                } else {
+                    setStatus(getString(R.string.crumbs_status_need_capture))
+                    stopSelf()
+                }
                 return START_NOT_STICKY
             }
             ACTION_START -> {
@@ -436,10 +513,16 @@ class OverlayService : Service() {
         running = true
         busy = false
         pendingTasks = 0
+        crumbsRunning = false
+        crumbsSlot = 1
+        crumbsCollected = 0
+        lastCrumbsAttemptAt = 0L
+        crumbsGen++
         prefs.edit().putBoolean(Prefs.KEY_RUNNING, true).apply()
         setStatus("")
         refreshOverlay()
         worker.post(captureRunnable)
+        mainHandler.postDelayed(crumbsTickRunnable, CRUMBS_TICK_MS)
     }
 
     private fun dpOf(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -452,6 +535,13 @@ class OverlayService : Service() {
         bossStreak = 0
         noBossStreak = 0
         lastBossMoveAt = 0L
+        val wasCrumbs = crumbsRunning
+        crumbsRunning = false
+        crumbsSlot = 1
+        crumbsCollected = 0
+        // 시퀀스 잠금이 남아 있지 않게 푼다 (수거 중이었을 때만 접근성 서비스 잠금도 풀어 준다)
+        if (wasCrumbs) AutoMoveAccessibilityService.endSequence()
+        crumbsGen++
         workerHandler?.removeCallbacksAndMessages(null)
         workerHandler = null
         mainHandler.removeCallbacksAndMessages(null)
@@ -800,6 +890,10 @@ class OverlayService : Service() {
             Log.i(TAG, "boss action skipped: accessibility service not connected")
             return
         }
+        if (crumbsRunning || AutoMoveAccessibilityService.isSwitchSequenceRunning()) {
+            Log.i(TAG, "boss action skipped: another sequence running")
+            return
+        }
         val targetPreset = if (wantPreset) Prefs.findPresetForBoss(prefs, bossName) else null
         val ms = Prefs.bossMoveMs(prefs)
         when {
@@ -964,6 +1058,281 @@ class OverlayService : Service() {
     }
 
     // ---------------------------------------------------------------------
+    // 부스러기 쟁탈전 자동 수거 (의뢰 지도 → 포탈 4곳 탭 → 보상 팝업이면 X 닫기)
+    // ---------------------------------------------------------------------
+
+    /** 15초 틱: 기능이 켜져 있고 간격이 지났으면 수거 시퀀스를 시작한다. */
+    private fun maybeAutoCrumbs() {
+        if (!running || crumbsRunning) return
+        if (!Prefs.isCrumbsAutoCollectEnabled(prefs)) return
+        if (!AutoMoveAccessibilityService.isRunning()) return
+        val now = System.currentTimeMillis()
+        if (lastCrumbsAttemptAt > 0L && now - lastCrumbsAttemptAt < Prefs.crumbsIntervalMs(prefs)) return
+        startCrumbsSequence(false)
+    }
+
+    /** 테스트 버튼(앱 화면)에서 호출: 켜짐 여부와 상관없이 지금 한 번 실행한다. */
+    private fun startCrumbsSequence(manual: Boolean) {
+        if (!running) {
+            if (manual) setStatus(getString(R.string.crumbs_status_need_capture))
+            return
+        }
+        if (crumbsRunning) return
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            if (manual) {
+                Prefs.setLastCrumbsCollect(prefs, getString(R.string.crumbs_need_accessibility))
+                refreshOverlay()
+            }
+            return
+        }
+        // 보스 프리셋 전환 등 다른 시퀀스와 겹치지 않게 잠근다.
+        if (!AutoMoveAccessibilityService.tryBeginSequence()) {
+            Log.i(TAG, "crumbs skipped: another sequence running")
+            if (manual) {
+                Prefs.setLastCrumbsCollect(prefs, getString(R.string.crumbs_sequence_busy))
+                refreshOverlay()
+            }
+            return
+        }
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            AutoMoveAccessibilityService.endSequence()
+            if (manual) {
+                Prefs.setLastCrumbsCollect(prefs, getString(R.string.crumbs_status_need_capture))
+                refreshOverlay()
+            }
+            return
+        }
+        crumbsRunning = true
+        crumbsSlot = 1
+        crumbsCollected = 0
+        crumbsGen++
+        val gen = crumbsGen
+        refreshOverlay()
+
+        // 1) 화면 맨 위가 "부스러기 쟁탈전 / 의뢰 지도" 인지 확인 (의뢰 지도 화면에서만 동작)
+        val gx0 = (CRUMBS_GUARD_X0 * w).toInt()
+        val gy0 = (CRUMBS_GUARD_Y0 * w).toInt()
+        val gx1 = (CRUMBS_GUARD_X1 * w).toInt()
+        val gy1 = (CRUMBS_GUARD_Y1 * w).toInt()
+        captureBandNow(gx0, gy0, gx1, gy1) { bmp -> onCrumbsGuardCaptured(bmp, gen) }
+    }
+
+    /** OCR 글자에서 공백을 모두 지우고 키워드가 하나라도 들어 있는지 본다. */
+    private fun containsAnyKeyword(text: String, keywords: String): Boolean {
+        val flat = text.replace(Regex("\\s+"), "")
+        for (kw in keywords.split(",")) {
+            if (kw.isNotEmpty() && flat.contains(kw)) return true
+        }
+        return false
+    }
+
+    private fun isCrumbsActive(gen: Int): Boolean = crumbsRunning && gen == crumbsGen
+
+    private fun onCrumbsGuardCaptured(bitmap: Bitmap?, gen: Int) {
+        if (!isCrumbsActive(gen)) {
+            bitmap?.recycle()
+            return
+        }
+        val rec = recognizer
+        if (bitmap == null || rec == null) {
+            bitmap?.recycle()
+            finishCrumbs(getString(R.string.crumbs_not_map))
+            return
+        }
+        try {
+            rec.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { result ->
+                    if (!isCrumbsActive(gen)) return@addOnSuccessListener
+                    if (containsAnyKeyword(result.text, CRUMBS_GUARD_KEYWORDS)) {
+                        Log.i(TAG, "crumbs guard ok: " + result.text.replace("\n", " "))
+                        tapCrumbsSlot(gen)
+                    } else {
+                        Log.i(TAG, "crumbs guard miss: " + result.text.replace("\n", " "))
+                        finishCrumbs(getString(R.string.crumbs_not_map))
+                    }
+                }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "crumbs guard ocr failed", e)
+                    if (isCrumbsActive(gen)) finishCrumbs(getString(R.string.crumbs_not_map))
+                }
+                .addOnCompleteListener { bitmap.recycle() }
+        } catch (t: Throwable) {
+            Log.w(TAG, "crumbs guard ocr start failed", t)
+            bitmap.recycle()
+            if (isCrumbsActive(gen)) finishCrumbs(getString(R.string.crumbs_not_map))
+        }
+    }
+
+    /** 지금 차례의 포탈 슬롯을 탭하고, 팝업이 뜰 때까지 기다렸다가 확인한다. */
+    private fun tapCrumbsSlot(gen: Int) {
+        if (!isCrumbsActive(gen)) return
+        val w = screenW.toFloat()
+        val h = screenH.toFloat()
+        val pt = AutoMoveAccessibilityService.crumbsSlotPoint(crumbsSlot, w, h)
+        val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+        if (!ok) {
+            finishCrumbs(getString(R.string.crumbs_tap_failed))
+            return
+        }
+        Log.i(TAG, "crumbs tap slot " + crumbsSlot + " (" + pt.x + "," + pt.y + ")")
+        mainHandler.postDelayed({
+            if (isCrumbsActive(gen)) captureCrumbsPopup(gen)
+        }, CRUMBS_POPUP_SETTLE_MS)
+    }
+
+    /** 화면 가운데 보상 팝업 박스를 캡처한다. */
+    private fun captureCrumbsPopup(gen: Int) {
+        if (!isCrumbsActive(gen)) return
+        val w = screenW
+        val h = screenH
+        val px0 = (CRUMBS_POPUP_X0 * w).toInt()
+        val px1 = (CRUMBS_POPUP_X1 * w).toInt()
+        val py0 = (h * 0.5 + CRUMBS_POPUP_DY0 * w).toInt()
+        val py1 = (h * 0.5 + CRUMBS_POPUP_DY1 * w).toInt()
+        captureBandNow(px0, py0, px1, py1) { bmp -> onCrumbsPopupCaptured(bmp, gen) }
+    }
+
+    private fun onCrumbsPopupCaptured(bitmap: Bitmap?, gen: Int) {
+        if (!isCrumbsActive(gen)) {
+            bitmap?.recycle()
+            return
+        }
+        val rec = recognizer
+        if (bitmap == null || rec == null) {
+            // 팝업을 확인하지 못하면 X 를 누르지 않고 다음 슬롯으로 넘어간다.
+            bitmap?.recycle()
+            advanceCrumbsSlot(gen, false)
+            return
+        }
+        try {
+            rec.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { result ->
+                    if (!isCrumbsActive(gen)) return@addOnSuccessListener
+                    if (containsAnyKeyword(result.text, CRUMBS_POPUP_KEYWORDS)) {
+                        Log.i(TAG, "crumbs popup detected on slot " + crumbsSlot)
+                        crumbsCollected++
+                        tapCrumbsClose(gen)
+                    } else {
+                        Log.i(TAG, "crumbs no popup on slot " + crumbsSlot)
+                        advanceCrumbsSlot(gen, false)
+                    }
+                }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "crumbs popup ocr failed", e)
+                    if (isCrumbsActive(gen)) advanceCrumbsSlot(gen, false)
+                }
+                .addOnCompleteListener { bitmap.recycle() }
+        } catch (t: Throwable) {
+            Log.w(TAG, "crumbs popup ocr start failed", t)
+            bitmap.recycle()
+            if (isCrumbsActive(gen)) advanceCrumbsSlot(gen, false)
+        }
+    }
+
+    /** 보상 팝업이 확인됐을 때만 부른다: 아래 가운데 주황 X 를 탭해 팝업을 닫는다. */
+    private fun tapCrumbsClose(gen: Int) {
+        if (!isCrumbsActive(gen)) return
+        val w = screenW.toFloat()
+        val h = screenH.toFloat()
+        val pt = AutoMoveAccessibilityService.crumbsClosePoint(w, h)
+        val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+        if (!ok) {
+            finishCrumbs(getString(R.string.crumbs_tap_failed))
+            return
+        }
+        Log.i(TAG, "crumbs popup close (" + pt.x + "," + pt.y + ")")
+        advanceCrumbsSlot(gen, true)
+    }
+
+    /** 다음 슬롯으로 넘어가거나, 4곳을 다 봤으면 요약을 저장하고 끝낸다. */
+    private fun advanceCrumbsSlot(gen: Int, afterClose: Boolean) {
+        val delay = if (afterClose) CRUMBS_AFTER_CLOSE_MS else CRUMBS_NEXT_SLOT_MS
+        mainHandler.postDelayed({
+            if (!isCrumbsActive(gen)) return@postDelayed
+            crumbsSlot++
+            if (crumbsSlot > CRUMBS_MAX_SLOTS) {
+                finishCrumbs(null)
+            } else {
+                tapCrumbsSlot(gen)
+            }
+        }, delay)
+    }
+
+    /**
+     * 수거 시퀀스를 끝낸다 (모든 종료 경로에서 부른다).
+     *  - 시퀀스 잠금을 풀고 결과를 Prefs 에 저장한다.
+     *  - 예: "01:45 · 2곳 수거" / "01:45 · 수거할 보상 없음" / "01:45 · 의뢰 지도 아님 · 대기"
+     */
+    private fun finishCrumbs(custom: String?) {
+        if (!crumbsRunning) return
+        crumbsRunning = false
+        AutoMoveAccessibilityService.endSequence()
+        val now = System.currentTimeMillis()
+        lastCrumbsAttemptAt = now
+        val time = SimpleDateFormat("HH:mm", Locale.KOREA).format(Date(now))
+        val summary = when {
+            custom != null -> custom
+            crumbsCollected > 0 -> crumbsCollected.toString() + "곳 수거"
+            else -> "수거할 보상 없음"
+        }
+        val text = time + " · " + summary
+        Prefs.setLastCrumbsCollect(prefs, text)
+        Log.i(TAG, "crumbs finished: " + text)
+        refreshOverlay()
+    }
+
+    /**
+     * 화면을 지금 한 번 캡처해서 (x0,y0)-(x1,y1) 영역만 2배로 키워 돌려준다.
+     * 정규 캡처 루프와 같은 작업 스레드에서 차례대로 실행되며,
+     * 화면이 그대로라 새 프레임이 아직 없으면 짧게 몇 번 다시 기다린다.
+     */
+    private fun captureBandNow(x0: Int, y0: Int, x1: Int, y1: Int, callback: (Bitmap?) -> Unit) {
+        val worker = workerHandler
+        if (worker == null) {
+            mainHandler.post { callback(null) }
+            return
+        }
+        worker.post {
+            var out: Bitmap? = null
+            val reader = imageReader
+            if (reader != null && running) {
+                for (attempt in 0 until 8) {
+                    if (!running) break
+                    val image: Image? = try {
+                        reader.acquireLatestImage()
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "crumbs acquireLatestImage failed", t)
+                        null
+                    }
+                    if (image != null) {
+                        try {
+                            val crop = cropBand(image, x0, y0, x1, y1)
+                            if (crop != null) out = upscale2x(crop)
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "crumbs crop failed", t)
+                        } finally {
+                            try {
+                                image.close()
+                            } catch (_: Throwable) {
+                            }
+                        }
+                        if (out != null) break
+                    }
+                    try {
+                        Thread.sleep(120L)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                }
+            }
+            val result = out
+            mainHandler.post { callback(result) }
+        }
+    }
+
+    // ---------------------------------------------------------------------
     // 오버레이 표시
     // ---------------------------------------------------------------------
 
@@ -1023,7 +1392,11 @@ class OverlayService : Service() {
             bossVisible = bossVisible,
             accessibilityReady = AutoMoveAccessibilityService.isRunning(),
             presetAuto = Prefs.isBossPresetAutoEnabled(prefs),
-            lastBossName = Prefs.lastBossName(prefs)
+            lastBossName = Prefs.lastBossName(prefs),
+            crumbsAuto = Prefs.isCrumbsAutoCollectEnabled(prefs),
+            crumbsLast = Prefs.lastCrumbsCollect(prefs),
+            crumbsIntervalMin = Prefs.crumbsIntervalMin(prefs),
+            crumbsBusy = crumbsRunning
         )
         view.render(model)
     }
