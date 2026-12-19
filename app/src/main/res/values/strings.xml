@@ -17,4 +17,15 @@
     <string name="btn_start">2단계: 화면 인식 시작</string>
     <string name="btn_stop">중지</string>
     <string name="status_no_overlay_permission">다른 앱 위에 표시 권한이 없어서 멈췄어요. 1단계를 먼저 허용해 주세요.</string>
+
+    <!-- 보스 밀착 이동 (접근성 서비스) -->
+    <string name="accessibility_service_label">크럼블 보스 자동 이동</string>
+    <string name="accessibility_service_desc">보스가 화면에 나타나면 화면 가운데에서 오른쪽으로 손가락을 미는 동작을 대신 실행합니다. 화면 내용을 읽거나 밖으로 보내지 않아요.</string>
+    <string name="boss_card_title">보스 밀착 이동 (선택 · 기본 꺼짐)</string>
+    <string name="boss_card_warning">※ 자동 터치 기능이라 게임 운영정책상 주의해서 사용하세요.</string>
+    <string name="accessibility_checking">접근성 서비스: 확인 중…</string>
+    <string name="btn_accessibility">접근성 서비스 허용</string>
+    <string name="boss_auto_switch">보스 등장 시 오른쪽 이동</string>
+    <string name="btn_boss_test">테스트 이동</string>
+    <string name="boss_card_help">접근성 서비스에서 \"크럼블 보스 자동 이동\"을 켜야 동작해요. 켜 두면 보스 화면을 1.5초마다 살펴, 2번 연속 감지되면 화면 가운데에서 오른쪽으로 설정한 시간만큼 한 번 밀어요. 보스가 사라진 뒤 다시 나타날 때 또 밀어요. (최소 간격 12초)</string>
 </resources>

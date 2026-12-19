@@ -13,7 +13,7 @@
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.CrumbleOverlay">
 
@@ -31,6 +31,20 @@
             android:name=".OverlayService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- 접근성 서비스: 보스 등장 시 화면 가운데 -> 오른쪽으로 미는 동작 (기본 꺼짐, 사용자가 설정에서 허용해야 동작) -->
+        <service
+            android:name=".AutoMoveAccessibilityService"
+            android:exported="false"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
     </application>
 
 </manifest>

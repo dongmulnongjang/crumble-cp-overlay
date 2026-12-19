@@ -13,12 +13,14 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.widget.Button
+import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -39,6 +41,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etTestCp: EditText
     private lateinit var rgMode: RadioGroup
     private lateinit var btnAuto: Button
+    private lateinit var tvAccessibility: TextView
+    private lateinit var switchBossAuto: SwitchCompat
+    private lateinit var tvBossMs: TextView
 
     private val captureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -72,6 +77,19 @@ class MainActivity : AppCompatActivity() {
         updateUi()
     }
 
+    private val bossSwitchListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        prefs.edit().putBoolean(Prefs.KEY_BOSS_AUTO, checked).apply()
+        if (checked && !AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+            Toast.makeText(
+                this,
+                "접근성 서비스에서 '크럼블 보스 자동 이동'을 켜 주세요. 설정 화면으로 이동합니다.",
+                Toast.LENGTH_LONG
+            ).show()
+            openAccessibilitySettings()
+        }
+        updateUi()
+    }
+
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         updateUi()
     }
@@ -92,6 +110,9 @@ class MainActivity : AppCompatActivity() {
         etTestCp = findViewById(R.id.etTestCp)
         rgMode = findViewById(R.id.rgMode)
         btnAuto = findViewById(R.id.btnAuto)
+        tvAccessibility = findViewById(R.id.tvAccessibility)
+        switchBossAuto = findViewById(R.id.switchBossAuto)
+        tvBossMs = findViewById(R.id.tvBossMs)
 
         findViewById<Button>(R.id.btnPermission).setOnClickListener { openOverlaySettings() }
         findViewById<Button>(R.id.btnStart).setOnClickListener { onStartClicked() }
@@ -103,6 +124,16 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putInt(Prefs.KEY_MANUAL_RIFT, -1).apply()
             updateUi()
         }
+
+        findViewById<Button>(R.id.btnAccessibility).setOnClickListener { openAccessibilitySettings() }
+        findViewById<Button>(R.id.btnBossMinus).setOnClickListener {
+            stepBossMove(-Prefs.STEP_BOSS_MOVE_MS)
+        }
+        findViewById<Button>(R.id.btnBossPlus).setOnClickListener {
+            stepBossMove(Prefs.STEP_BOSS_MOVE_MS)
+        }
+        findViewById<Button>(R.id.btnBossTest).setOnClickListener { runBossMoveTest() }
+        switchBossAuto.setOnCheckedChangeListener(bossSwitchListener)
 
         rgMode.setOnCheckedChangeListener(modeListener)
     }
@@ -136,6 +167,49 @@ class MainActivity : AppCompatActivity() {
                 ).show()
             }
         }
+    }
+
+    private fun openAccessibilitySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (t: Throwable) {
+            try {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            } catch (t2: Throwable) {
+                Toast.makeText(
+                    this,
+                    "설정 > 접근성 > 설치된 서비스에서 '크럼블 보스 자동 이동'을 켜 주세요.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun stepBossMove(deltaMs: Long) {
+        Prefs.setBossMoveMs(prefs, Prefs.bossMoveMs(prefs) + deltaMs)
+        updateUi()
+    }
+
+    private fun runBossMoveTest() {
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            Toast.makeText(
+                this,
+                "먼저 '접근성 서비스 허용'으로 서비스를 켜 주세요.",
+                Toast.LENGTH_LONG
+            ).show()
+            if (!AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+                openAccessibilitySettings()
+            }
+            return
+        }
+        val ms = Prefs.bossMoveMs(prefs)
+        val ok = AutoMoveAccessibilityService.swipeRight(ms)
+        Toast.makeText(
+            this,
+            if (ok) "테스트 이동: 화면 가운데 → 오른쪽, " + Prefs.formatBossMoveSeconds(ms)
+            else "테스트 이동을 실행하지 못했어요. 접근성 서비스를 껐다 켜 보세요.",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun onStartClicked() {
@@ -329,5 +403,27 @@ class MainActivity : AppCompatActivity() {
                 .append("% · 피해 ").append(calc.damagePct).append("%")
         }
         tvDetected.text = det.toString()
+
+        // ---- 보스 밀착 이동 카드 ----
+        val accReady = AutoMoveAccessibilityService.isRunning()
+        val accEnabled = AutoMoveAccessibilityService.isEnabledInSettings(this)
+        when {
+            accReady -> {
+                tvAccessibility.text = "✅ 접근성 서비스: 허용됨 (자동 이동 준비 완료)"
+                tvAccessibility.setTextColor(0xFF4ADE80.toInt())
+            }
+            accEnabled -> {
+                tvAccessibility.text = "🟡 접근성 서비스: 허용됨 (연결 중…)"
+                tvAccessibility.setTextColor(0xFFFBBF24.toInt())
+            }
+            else -> {
+                tvAccessibility.text = "❌ 접근성 서비스: 아직 허용 안 됨"
+                tvAccessibility.setTextColor(0xFFF87171.toInt())
+            }
+        }
+        switchBossAuto.setOnCheckedChangeListener(null)
+        switchBossAuto.isChecked = Prefs.isBossAutoMoveEnabled(prefs)
+        switchBossAuto.setOnCheckedChangeListener(bossSwitchListener)
+        tvBossMs.text = "이동 시간: " + Prefs.formatBossMoveSeconds(Prefs.bossMoveMs(prefs))
     }
 }

@@ -55,8 +55,9 @@ class OverlayService : Service() {
         // 첨부 스크린샷(955x2048)에서 측정한 OCR 밴드 비율.
         // x, y 모두 "화면 폭(W)" 기준 비율이다. 게임 UI가 화면 위·왼쪽에 붙어 화면 폭에 맞춰
         // 커지는 것을 이용해, 세로가 긴 폰(20:9)과 짧은 폰(16:9) 모두에서 같은 위치를 잡는다.
-        //   CP 밴드:    x 27.5%..55.5%  y 16.75%..22.51% of W  -> "1T 17G 260M 264K"
-        //   단계 밴드:  x 33.0%..67.0%  y 50.58%..56.23% of W  -> "차원의 이면 17단계 반복 중..."
+        //   CP 밴드:        x 27.5%..55.5%  y 16.75%..22.51% of W  -> "1T 17G 260M 264K"
+        //   단계 밴드(일반): x 33.0%..67.0%  y 50.58%..56.23% of W  -> "차원의 이면 17단계 반복 중..."
+        //   단계 밴드(보스): x 38.5%..60.5%  y 41.0%..45.2% of W   -> 보스 HP 바 아래 "차원의 이면 17단계"
         private const val CP_X0 = 0.275
         private const val CP_Y0 = 0.1675
         private const val CP_X1 = 0.555
@@ -65,6 +66,31 @@ class OverlayService : Service() {
         private const val ST_Y0 = 0.5058
         private const val ST_X1 = 0.670
         private const val ST_Y1 = 0.5623
+        private const val STB_X0 = 0.385
+        private const val STB_Y0 = 0.410
+        private const val STB_X1 = 0.605
+        private const val STB_Y1 = 0.452
+
+        // 보스 화면 판정 박스 (첨부 스크린샷 955x2048 에서 측정, 화면 폭 W 기준 비율)
+        //   보스 배지(빨간 악마 아이콘): x 20.5%..28.0%  y 32.7%..40.0% of W
+        //   보스 HP 바(분홍색 채움):     x 28.3%..80.0%  y 37.2%..39.6% of W
+        private const val BOSS_ICON_X0 = 0.205
+        private const val BOSS_ICON_Y0 = 0.327
+        private const val BOSS_ICON_X1 = 0.280
+        private const val BOSS_ICON_Y1 = 0.400
+        private const val BOSS_HP_X0 = 0.283
+        private const val BOSS_HP_Y0 = 0.372
+        private const val BOSS_HP_X1 = 0.800
+        private const val BOSS_HP_Y1 = 0.396
+        // 실제 측정값: 보스 화면 = 배지 빨강 0.41, HP 분홍 0.75 / 일반 화면 = 0.00, 0.00
+        private const val BOSS_ICON_RED_THRESHOLD = 0.15
+        private const val BOSS_HP_PINK_THRESHOLD = 0.06
+        private const val BOSS_HP_RIM_THRESHOLD = 0.03
+
+        // 보스 등장 판정(연속 프레임), 해제(재무장) 판정, 자동 이동 최소 간격
+        private const val BOSS_CONFIRM_FRAMES = 2
+        private const val BOSS_CLEAR_FRAMES = 2
+        private const val BOSS_MOVE_COOLDOWN_MS = 12000L
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -102,6 +128,12 @@ class OverlayService : Service() {
     private var savedCp = 0L
     private var savedStage = 0
 
+    // 보스 화면 감지 상태 (메인 스레드에서만 읽고 쓴다)
+    private var bossVisible = false
+    private var bossStreak = 0
+    private var noBossStreak = 0
+    private var lastBossMoveAt = 0L
+
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
             Log.i(TAG, "MediaProjection stopped")
@@ -112,6 +144,8 @@ class OverlayService : Service() {
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == Prefs.KEY_MODE || key == Prefs.KEY_MANUAL_RIFT || key == Prefs.KEY_MAIN_STAGE) {
             syncPrefs()
+            refreshOverlay()
+        } else if (key == Prefs.KEY_BOSS_AUTO || key == Prefs.KEY_BOSS_MOVE_MS) {
             refreshOverlay()
         }
     }
@@ -148,6 +182,22 @@ class OverlayService : Service() {
 
         override fun onAutoTracking() {
             prefs.edit().putInt(Prefs.KEY_MANUAL_RIFT, -1).apply()
+        }
+
+        override fun onBossMoveToggle() {
+            val next = !Prefs.isBossAutoMoveEnabled(prefs)
+            prefs.edit().putBoolean(Prefs.KEY_BOSS_AUTO, next).apply()
+            refreshOverlay()
+        }
+
+        override fun onBossMoveDelta(deltaMs: Long) {
+            val next = Prefs.bossMoveMs(prefs) + deltaMs
+            Prefs.setBossMoveMs(prefs, next)
+            refreshOverlay()
+        }
+
+        override fun onBossMoveTest() {
+            AutoMoveAccessibilityService.swipeRight(Prefs.bossMoveMs(prefs))
         }
     }
 
@@ -377,6 +427,10 @@ class OverlayService : Service() {
         running = false
         busy = false
         pendingTasks = 0
+        bossVisible = false
+        bossStreak = 0
+        noBossStreak = 0
+        lastBossMoveAt = 0L
         workerHandler?.removeCallbacksAndMessages(null)
         workerHandler = null
         mainHandler.removeCallbacksAndMessages(null)
@@ -485,10 +539,18 @@ class OverlayService : Service() {
         }
         if (image == null) return
 
+        var bossNow = false
         var cpBitmap: Bitmap? = null
         var stageBitmap: Bitmap? = null
         try {
             val w = image.width
+            // 1) 색 비율만으로 보스 화면인지 먼저 판정한다 (OCR 없이 빠름).
+            bossNow = try {
+                detectBoss(image)
+            } catch (t: Throwable) {
+                Log.w(TAG, "boss detect failed", t)
+                false
+            }
             val cpX0 = (CP_X0 * w).toInt()
             val cpX1 = (CP_X1 * w).toInt()
             val cpY0 = (CP_Y0 * w).toInt()
@@ -497,9 +559,18 @@ class OverlayService : Service() {
             val stX1 = (ST_X1 * w).toInt()
             val stY0 = (ST_Y0 * w).toInt()
             val stY1 = (ST_Y1 * w).toInt()
+            val stbX0 = (STB_X0 * w).toInt()
+            val stbX1 = (STB_X1 * w).toInt()
+            val stbY0 = (STB_Y0 * w).toInt()
+            val stbY1 = (STB_Y1 * w).toInt()
 
             val cpCrop = cropBand(image, cpX0, cpY0, cpX1, cpY1)
-            val stCrop = cropBand(image, stX0, stY0, stX1, stY1)
+            // 2) 보스 화면이면 보스 전용 단계 밴드(HP 바 바로 아래), 아니면 일반 단계 밴드.
+            val stCrop = if (bossNow) {
+                cropBand(image, stbX0, stbY0, stbX1, stbY1)
+            } else {
+                cropBand(image, stX0, stY0, stX1, stY1)
+            }
             if (cpCrop != null) cpBitmap = upscale2x(cpCrop)
             if (stCrop != null) stageBitmap = upscale2x(stCrop)
         } catch (t: Throwable) {
@@ -513,8 +584,146 @@ class OverlayService : Service() {
 
         val cpToRead = cpBitmap
         val stageToRead = stageBitmap
-        if (cpToRead == null && stageToRead == null) return
-        mainHandler.post { dispatchRecognition(cpToRead, stageToRead) }
+        val bossFrame = bossNow
+        if (cpToRead == null && stageToRead == null && !bossFrame) return
+        mainHandler.post {
+            onBossFrame(bossFrame)
+            dispatchRecognition(cpToRead, stageToRead)
+        }
+    }
+
+    /**
+     * ImageReader 의 RGBA_8888 버퍼에서 두 박스의 픽셀 색만 세어 보스 화면인지 판정한다.
+     *  - 보스 배지 박스: 빨간 픽셀 비율 >= 0.15  (악마 아이콘은 보스가 살아 있는 동안 항상 보인다)
+     *  - 보스 HP 바 박스: 분홍 채움 비율 >= 0.06 또는 어두운 붉은 테두리 비율 >= 0.03
+     * 두 조건을 모두 만족해야 true. (첨부 스크린샷: 보스 0.41/0.75, 일반 0.00/0.00)
+     */
+    private fun detectBoss(image: Image): Boolean {
+        val w = image.width
+        val h = image.height
+        if (w <= 0 || h <= 0) return false
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        if (pixelStride != 4) return false
+        val limit = buffer.limit()
+
+        // 1) 보스 배지(빨간 악마 아이콘) — r, g, b 순서 (RGBA_8888)
+        val ix0 = (BOSS_ICON_X0 * w).toInt().coerceIn(0, w - 1)
+        val ix1 = (BOSS_ICON_X1 * w).toInt().coerceIn(ix0 + 1, w)
+        val iy0 = (BOSS_ICON_Y0 * w).toInt().coerceIn(0, h - 1)
+        val iy1 = (BOSS_ICON_Y1 * w).toInt().coerceIn(iy0 + 1, h)
+        var iconRed = 0
+        var iconTotal = 0
+        var y = iy0
+        while (y < iy1) {
+            val row = y * rowStride
+            var x = ix0
+            while (x < ix1) {
+                val idx = row + x * 4
+                if (idx + 3 < limit) {
+                    val r = buffer.get(idx).toInt() and 0xFF
+                    val g = buffer.get(idx + 1).toInt() and 0xFF
+                    val b = buffer.get(idx + 2).toInt() and 0xFF
+                    iconTotal++
+                    if (r >= 150 && g <= 115 && b <= 95 && r - g >= 65) iconRed++
+                }
+                x += 2
+            }
+            y += 2
+        }
+        val iconRatio = if (iconTotal > 0) iconRed.toDouble() / iconTotal else 0.0
+        if (iconRatio < BOSS_ICON_RED_THRESHOLD) {
+            Log.v(TAG, "boss? no (iconRed=" + String.format("%.3f", iconRatio) + ")")
+            return false
+        }
+
+        // 2) 보스 HP 바(분홍 채움 + 어두운 붉은 테두리)
+        val hx0 = (BOSS_HP_X0 * w).toInt().coerceIn(0, w - 1)
+        val hx1 = (BOSS_HP_X1 * w).toInt().coerceIn(hx0 + 1, w)
+        val hy0 = (BOSS_HP_Y0 * w).toInt().coerceIn(0, h - 1)
+        val hy1 = (BOSS_HP_Y1 * w).toInt().coerceIn(hy0 + 1, h)
+        var hpPink = 0
+        var hpRim = 0
+        var hpTotal = 0
+        y = hy0
+        while (y < hy1) {
+            val row = y * rowStride
+            var x = hx0
+            while (x < hx1) {
+                val idx = row + x * 4
+                if (idx + 3 < limit) {
+                    val r = buffer.get(idx).toInt() and 0xFF
+                    val g = buffer.get(idx + 1).toInt() and 0xFF
+                    val b = buffer.get(idx + 2).toInt() and 0xFF
+                    hpTotal++
+                    if (r >= 195 && g <= 140 && b <= 185 && r - g >= 75) {
+                        hpPink++
+                    } else if (r in 100..190 && g <= 70 && b <= 85 && r - g >= 60) {
+                        hpRim++
+                    }
+                }
+                x += 2
+            }
+            y += 2
+        }
+        val pinkRatio = if (hpTotal > 0) hpPink.toDouble() / hpTotal else 0.0
+        val rimRatio = if (hpTotal > 0) hpRim.toDouble() / hpTotal else 0.0
+        val isBoss = pinkRatio >= BOSS_HP_PINK_THRESHOLD || rimRatio >= BOSS_HP_RIM_THRESHOLD
+        Log.v(
+            TAG,
+            "boss=" + isBoss +
+                " (iconRed=" + String.format("%.3f", iconRatio) +
+                ", hpPink=" + String.format("%.3f", pinkRatio) +
+                ", hpRim=" + String.format("%.3f", rimRatio) + ")"
+        )
+        return isBoss
+    }
+
+    /**
+     * 메인 스레드에서만 호출된다.
+     * 보스 화면이 2프레임 연속으로 잡히면 "살아 있음"으로 바꾸고(상승 에지) 자동 이동을 한 번 실행한다.
+     * 보스가 2프레임 연속으로 사라져야 다시 재무장하므로, 보스가 살아 있는 동안에는 반복하지 않는다.
+     * 자동 이동은 마지막 실행으로부터 12초가 지났을 때만 다시 실행한다.
+     */
+    private fun onBossFrame(detected: Boolean) {
+        if (!running) return
+        if (detected) {
+            noBossStreak = 0
+            bossStreak++
+            if (!bossVisible && bossStreak >= BOSS_CONFIRM_FRAMES) {
+                bossVisible = true
+                maybeAutoMoveOnBoss()
+            }
+        } else {
+            bossStreak = 0
+            noBossStreak++
+            if (bossVisible && noBossStreak >= BOSS_CLEAR_FRAMES) {
+                bossVisible = false
+            }
+        }
+        // 상태(보스 감지·접근성 연결)가 바뀌었을 수 있으니 매 프레임 모델을 맞춘다.
+        // OverlayView.render 는 모델이 같으면 바로 돌아간다.
+        refreshOverlay()
+    }
+
+    private fun maybeAutoMoveOnBoss() {
+        if (!Prefs.isBossAutoMoveEnabled(prefs)) return
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            Log.i(TAG, "boss auto move skipped: accessibility service not connected")
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (lastBossMoveAt > 0L && now - lastBossMoveAt < BOSS_MOVE_COOLDOWN_MS) {
+            Log.i(TAG, "boss auto move skipped: cooldown")
+            return
+        }
+        val ms = Prefs.bossMoveMs(prefs)
+        if (AutoMoveAccessibilityService.swipeRight(ms)) {
+            lastBossMoveAt = now
+            Log.i(TAG, "boss auto move: swipeRight " + ms + "ms")
+        }
     }
 
     /** ImageReader 의 RGBA_8888 버퍼에서 (x0,y0)-(x1,y1) 영역만 꺼내 작은 Bitmap 으로 만든다. */
@@ -701,7 +910,11 @@ class OverlayService : Service() {
             dmg = dmg,
             cpText = lastCpText,
             near = near,
-            set = choice.set
+            set = choice.set,
+            bossAuto = Prefs.isBossAutoMoveEnabled(prefs),
+            bossMoveMs = Prefs.bossMoveMs(prefs),
+            bossVisible = bossVisible,
+            accessibilityReady = AutoMoveAccessibilityService.isRunning()
         )
         view.render(model)
     }

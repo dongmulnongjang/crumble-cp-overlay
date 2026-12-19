@@ -36,7 +36,11 @@ data class OverlayModel(
     val dmg: Int?,
     val cpText: String?,
     val near: List<NearRow>,
-    val set: Int
+    val set: Int,
+    val bossAuto: Boolean = false,
+    val bossMoveMs: Long = Prefs.DEFAULT_BOSS_MOVE_MS,
+    val bossVisible: Boolean = false,
+    val accessibilityReady: Boolean = false
 )
 
 /**
@@ -57,6 +61,9 @@ class OverlayView(
         fun onStageDelta(delta: Int)
         fun onStageSelected(stage: Int)
         fun onAutoTracking()
+        fun onBossMoveToggle()
+        fun onBossMoveDelta(deltaMs: Long)
+        fun onBossMoveTest()
     }
 
     private val density: Float = context.resources.displayMetrics.density
@@ -65,12 +72,19 @@ class OverlayView(
     private val root = LinearLayout(context)
     private val header = LinearLayout(context)
     private val tvMain = TextView(context)
+    private val tvBossBadge = TextView(context)
     private val tvClose = TextView(context)
     private val panel = LinearLayout(context)
     private val rowsBox = LinearLayout(context)
     private val tvStageCtl = TextView(context)
     private val btnAuto = TextView(context)
     private val tvReadout = TextView(context)
+    private val btnBossToggle = TextView(context)
+    private val btnBossTest = TextView(context)
+    private val btnBossMinus = TextView(context)
+    private val btnBossPlus = TextView(context)
+    private val tvBossMs = TextView(context)
+    private val tvBossStatus = TextView(context)
 
     private var expanded = false
     private var lastModel: OverlayModel? = null
@@ -117,6 +131,20 @@ class OverlayView(
         header.addView(
             tvMain,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        // 보스 밀착 이동 상태 배지 (헤더, 접힌 상태에서도 보인다)
+        tvBossBadge.textSize = 11f
+        tvBossBadge.setTypeface(Typeface.DEFAULT_BOLD)
+        tvBossBadge.gravity = Gravity.CENTER
+        tvBossBadge.setPadding(dp(4), dp(2), dp(4), dp(2))
+        tvBossBadge.visibility = View.GONE
+        header.addView(
+            tvBossBadge,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         )
 
         tvClose.text = "×"
@@ -216,6 +244,8 @@ class OverlayView(
             )
         )
 
+        buildBossSection()
+
         tvReadout.setTextColor(Color.parseColor("#CBD5E1"))
         tvReadout.textSize = 12f
         tvReadout.setLineSpacing(dp(2).toFloat(), 1f)
@@ -250,6 +280,128 @@ class OverlayView(
             dp(1)
         )
         return tv
+    }
+
+    /** 펼친 오버레이 안에 붙는 보스 밀착 이동 조작부.
+     *  [보스 이동: ON/OFF] [테스트 밀기]
+     *  [−0.5] [이동 2.0초] [+0.5]
+     *  상태 한 줄 (접근성 서비스가 꺼져 있으면 경고)
+     */
+    private fun buildBossSection() {
+        val divider = View(context)
+        divider.setBackgroundColor(Color.parseColor("#33FFFFFF"))
+        panel.addView(
+            divider,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(8)
+            }
+        )
+
+        val row = LinearLayout(context)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(6), 0, 0)
+
+        btnBossToggle.text = "보스 이동: OFF"
+        btnBossToggle.textSize = 12f
+        btnBossToggle.setTypeface(Typeface.DEFAULT_BOLD)
+        btnBossToggle.gravity = Gravity.CENTER
+        btnBossToggle.setPadding(dp(6), dp(2), dp(6), dp(2))
+        btnBossToggle.setOnClickListener { listener.onBossMoveToggle() }
+        row.addView(btnBossToggle, LinearLayout.LayoutParams(0, dp(36), 1f))
+
+        btnBossTest.text = "테스트 밀기"
+        btnBossTest.setTextColor(Color.parseColor("#FDE68A"))
+        btnBossTest.textSize = 12f
+        btnBossTest.setTypeface(Typeface.DEFAULT_BOLD)
+        btnBossTest.gravity = Gravity.CENTER
+        btnBossTest.setPadding(dp(8), dp(2), dp(8), dp(2))
+        btnBossTest.background = roundedBg(
+            Color.parseColor("#4A3B12"),
+            Color.parseColor("#D97706"),
+            dp(8),
+            dp(1)
+        )
+        btnBossTest.setOnClickListener { listener.onBossMoveTest() }
+        row.addView(
+            btnBossTest,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(36)
+            ).apply { leftMargin = dp(6) }
+        )
+
+        panel.addView(
+            row,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val durRow = LinearLayout(context)
+        durRow.orientation = LinearLayout.HORIZONTAL
+        durRow.gravity = Gravity.CENTER_VERTICAL
+        durRow.setPadding(0, dp(4), 0, 0)
+
+        btnBossMinus.text = "−0.5"
+        btnBossMinus.setTextColor(Color.WHITE)
+        btnBossMinus.textSize = 12f
+        btnBossMinus.setTypeface(Typeface.DEFAULT_BOLD)
+        btnBossMinus.gravity = Gravity.CENTER
+        btnBossMinus.background = roundedBg(
+            Color.parseColor("#2A3444"),
+            Color.parseColor("#475569"),
+            dp(8),
+            dp(1)
+        )
+        btnBossMinus.setOnClickListener {
+            listener.onBossMoveDelta(-Prefs.STEP_BOSS_MOVE_MS)
+        }
+        durRow.addView(btnBossMinus, LinearLayout.LayoutParams(dp(56), dp(32)))
+
+        tvBossMs.setTextColor(Color.parseColor("#E2E8F0"))
+        tvBossMs.textSize = 12f
+        tvBossMs.gravity = Gravity.CENTER
+        durRow.addView(
+            tvBossMs,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        btnBossPlus.text = "+0.5"
+        btnBossPlus.setTextColor(Color.WHITE)
+        btnBossPlus.textSize = 12f
+        btnBossPlus.setTypeface(Typeface.DEFAULT_BOLD)
+        btnBossPlus.gravity = Gravity.CENTER
+        btnBossPlus.background = roundedBg(
+            Color.parseColor("#2A3444"),
+            Color.parseColor("#475569"),
+            dp(8),
+            dp(1)
+        )
+        btnBossPlus.setOnClickListener {
+            listener.onBossMoveDelta(Prefs.STEP_BOSS_MOVE_MS)
+        }
+        durRow.addView(btnBossPlus, LinearLayout.LayoutParams(dp(56), dp(32)))
+
+        panel.addView(
+            durRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        tvBossStatus.setTextColor(Color.parseColor("#94A3B8"))
+        tvBossStatus.textSize = 11f
+        tvBossStatus.setPadding(0, dp(4), 0, 0)
+        panel.addView(
+            tvBossStatus,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -353,6 +505,66 @@ class OverlayView(
         }
         btnAuto.visibility =
             if (model.mode == CpCalculator.MODE_RIFT && model.manual) View.VISIBLE else View.GONE
+
+        // 보스 밀착 이동 상태
+        if (model.bossAuto) {
+            tvBossBadge.visibility = View.VISIBLE
+            when {
+                !model.accessibilityReady -> {
+                    tvBossBadge.text = "접근성⚠"
+                    tvBossBadge.setTextColor(Color.parseColor("#FBBF24"))
+                }
+                model.bossVisible -> {
+                    tvBossBadge.text = "보스●"
+                    tvBossBadge.setTextColor(Color.parseColor("#4ADE80"))
+                }
+                else -> {
+                    tvBossBadge.text = "보스ON"
+                    tvBossBadge.setTextColor(Color.parseColor("#93C5FD"))
+                }
+            }
+        } else {
+            tvBossBadge.visibility = View.GONE
+        }
+        btnBossToggle.text = if (model.bossAuto) "보스 이동: ON" else "보스 이동: OFF"
+        btnBossToggle.setTextColor(if (model.bossAuto) Color.WHITE else Color.parseColor("#CBD5E1"))
+        btnBossToggle.background = if (model.bossAuto) {
+            roundedBg(
+                Color.parseColor("#14532D"),
+                Color.parseColor("#22C55E"),
+                dp(8),
+                dp(1)
+            )
+        } else {
+            roundedBg(
+                Color.parseColor("#2A3444"),
+                Color.parseColor("#475569"),
+                dp(8),
+                dp(1)
+            )
+        }
+        tvBossMs.text = "이동 " + Prefs.formatBossMoveSeconds(model.bossMoveMs)
+        when {
+            model.bossAuto && !model.accessibilityReady -> {
+                tvBossStatus.text =
+                    "⚠ 접근성 서비스가 꺼져 있어요 — 앱에서 '접근성 서비스 허용'을 켜세요"
+                tvBossStatus.setTextColor(Color.parseColor("#FBBF24"))
+            }
+            model.bossAuto && model.bossVisible -> {
+                tvBossStatus.text =
+                    "보스 감지됨 · 보스 이동 ON (" + Prefs.formatBossMoveSeconds(model.bossMoveMs) + ")"
+                tvBossStatus.setTextColor(Color.parseColor("#4ADE80"))
+            }
+            model.bossAuto -> {
+                tvBossStatus.text =
+                    "보스 등장을 기다리는 중 · 보스 이동 ON (" + Prefs.formatBossMoveSeconds(model.bossMoveMs) + ")"
+                tvBossStatus.setTextColor(Color.parseColor("#93C5FD"))
+            }
+            else -> {
+                tvBossStatus.text = "보스 등장 시 오른쪽 이동: 꺼짐"
+                tvBossStatus.setTextColor(Color.parseColor("#94A3B8"))
+            }
+        }
 
         val sb = StringBuilder()
         sb.append("인식 CP: ").append(model.cpText ?: "아직 못 읽음")
