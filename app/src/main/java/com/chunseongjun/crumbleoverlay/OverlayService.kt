@@ -1775,9 +1775,9 @@ class OverlayService : Service() {
     }
 
     /** (x비율, 아래에서부터 kTop .. kBottom) 사각형을 화면 픽셀 [x0,y0,x1,y1] 로 */
-    private fun faRect(x0: Float, kTop: Float, x1: Float, kBottom: Float): IntArray {
-        val w = screenW.toFloat()
-        val h = screenH.toFloat()
+    private fun faRect(x0: Double, kTop: Double, x1: Double, kBottom: Double): IntArray {
+        val w = screenW.toDouble()
+        val h = screenH.toDouble()
         return intArrayOf(
             (x0 * w).toInt(),
             (h - kTop * w).toInt(),
