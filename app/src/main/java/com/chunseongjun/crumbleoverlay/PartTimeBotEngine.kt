@@ -73,15 +73,31 @@ object PartTimeBotEngine {
         if (flat.contains("동행쿠키") && (flat.contains("자격요건") || flat.contains("아르바이트시작"))) {
             return Screen.SELECT
         }
+        // v7.1: 실기기에서 접힌 알약이 왼쪽 위 "동행 쿠키" 제목을 가려도 나머지 글자로 SELECT 를 알아본다
+        if (flat.contains("자격요건") &&
+            (flat.contains("아르바이트시작") || flat.contains("수퍼클리어") || flat.contains("슈퍼클리어") || flat.contains("골라보기"))
+        ) {
+            return Screen.SELECT
+        }
+        if ((flat.contains("수퍼클리어") || flat.contains("슈퍼클리어")) && flat.contains("아르바이트시작")) {
+            return Screen.SELECT
+        }
         if (flat.contains("의뢰중")) return Screen.PLAYING
         if (up.contains("CLEAR") || flat.contains("LUCKYDAY") || flat.contains("축하합니다") ||
             (flat.contains("보상") && flat.contains("탭하세요"))
         ) {
             return Screen.RESULT
         }
+        // 의뢰 지도 (v7.1): 상단 "부스러기 쟁탈전" 장식 제목 OCR 이 흔들려도 지도 HUD/버튼 글자로 알아본다
+        val mapHud = flat.contains("내점령") || flat.contains("정찰현황") || flat.contains("랜드마크") ||
+            flat.contains("사무실") || flat.contains("교환소") || flat.contains("갱신가능") ||
+            flat.contains("정찰완료") || flat.contains("공격가능")
         if (flat.contains("부스러기") && (flat.contains("의뢰지도") || flat.contains("쟁탈전"))) {
             return Screen.MAP
         }
+        if (flat.contains("쟁탈전") && mapHud) return Screen.MAP
+        if (flat.contains("의뢰지도") && mapHud) return Screen.MAP
+        if (flat.contains("내점령포탈") && flat.contains("정찰현황")) return Screen.MAP
         return Screen.OTHER
     }
 

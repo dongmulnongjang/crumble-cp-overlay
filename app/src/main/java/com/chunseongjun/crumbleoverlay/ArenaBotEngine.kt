@@ -75,12 +75,27 @@ object ArenaBotEngine {
     // 숫자·색·버튼 읽기
     // ---------------------------------------------------------------------
 
-    /** "85/6" → 85 (남은 도전 티켓). 못 읽으면 null. */
-    fun parseTickets(text: String): Int? {
+    /**
+     * "85/6" · "0/6" 같은 도전 티켓 표시 → (보유 티켓, 최대).
+     *  - 슬래시가 있는 "N/M" 형식만 인정한다 (슬래시가 빠진 "85" 는 null).
+     *  - 분모(최대)는 1..9 만 인정한다 (날짜 "9/24" 같은 오탐 방지).
+     *  - v7.1 실기기 확인: 이 게임 아레나 버튼은 실제로 "85/6" · "95/6" 처럼 6을 넘는 보유 티켓을
+     *    보여 준다(도전할 때마다 1씩 줄어듬). 그래서 분자가 분모보다 커도 정상 값으로 읽는다.
+     */
+    fun parseTicketsPair(text: String): Pair<Int, Int>? {
         val flat = flatten(text)
-        val m = Regex("(\\d{1,3})\\s*/\\s*(\\d{1,3})").find(flat) ?: return null
-        return m.groupValues[1].toIntOrNull()
+        val m = Regex("(\\d{1,3})\\s*/\\s*(\\d{1,2})").find(flat) ?: return null
+        val cur = m.groupValues[1].toIntOrNull() ?: return null
+        val max = m.groupValues[2].toIntOrNull() ?: return null
+        if (max !in 1..9) return null
+        return cur to max
     }
+
+    /** "85/6" → 85 (남은 도전 티켓). 형식이 아니면 null. */
+    fun parseTickets(text: String): Int? = parseTicketsPair(text)?.first
+
+    /** 상태 줄 표시용: "85/6" → "85/6". 형식이 아니면 null. */
+    fun formatTickets(text: String): String? = parseTicketsPair(text)?.let { it.first.toString() + "/" + it.second }
 
     /** 상대 전투력 글자 박스의 빨강/흰 픽셀 비율 → 색 분류 */
     fun opponentColor(redRatio: Double, whiteRatio: Double): OpponentColor = when {

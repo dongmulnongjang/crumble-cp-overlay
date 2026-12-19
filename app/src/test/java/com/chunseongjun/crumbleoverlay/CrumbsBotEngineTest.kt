@@ -152,6 +152,28 @@ fun main() {
     t("classify: VS 화면 → OTHER", E.classifyScreen("내가 공격합니다\nVS\n내닉네임 289.19M\n적닉네임 101.02M") == CrumbsBotEngine.Screen.OTHER)
     t("classify: 빈 글자 → OTHER", E.classifyScreen("") == CrumbsBotEngine.Screen.OTHER)
     t("classify: 뒤에 지도 제목이 섞여도 SUCCESS_PANEL 우선", E.classifyScreen("부스러기 쟁탈전 의뢰 지도\n포탈 공격 성공!\n새로 얻은 포탈") == CrumbsBotEngine.Screen.SUCCESS_PANEL)
+    // ---- 8-b. v7.1 실기기(S23 Ultra) 의뢰 지도 인식 ----
+    // 상단 "부스러기 쟁탈전" 제목 OCR 이 빠져도 지도 HUD/버튼 글자로 MAP 을 알아본다
+    t("classify v7.1: 상단 제목 없이 내 점령 포탈 + 정찰 현황 → MAP",
+        E.classifyScreen("3급지 여유로운 소도시\n내 점령 포탈 4/4\n정찰 현황 0/4\nAuto") == CrumbsBotEngine.Screen.MAP)
+    t("classify v7.1: 의뢰 지도 + 랜드마크 만 있어도 → MAP",
+        E.classifyScreen("의뢰 지도\n랜드마크") == CrumbsBotEngine.Screen.MAP)
+    t("classify v7.1: 의뢰 지도 + 사무실/교환소 → MAP",
+        E.classifyScreen("의뢰 지도\n사무실\n교환소") == CrumbsBotEngine.Screen.MAP)
+    t("classify v7.1: 의뢰 지도 + 갱신 가능 → MAP",
+        E.classifyScreen("의뢰 지도\n8시간 46분 59초 후 갱신 가능") == CrumbsBotEngine.Screen.MAP)
+    t("classify v7.1: 의뢰 지도 + 정찰 완료 배지 → MAP",
+        E.classifyScreen("의뢰 지도\n정찰 완료!") == CrumbsBotEngine.Screen.MAP)
+    t("classify v7.1: 쟁탈전 + 공격 가능 배지 (제목 일부만 읽힘) → MAP",
+        E.classifyScreen("쟁탈전\n공격 가능!") == CrumbsBotEngine.Screen.MAP)
+    t("classify v7.1: 실제 S23 스크린샷 글자(제목 놓침) → MAP",
+        E.classifyScreen("이면 18단 · 79.7% (피해 15%)\n3급지 여유로운 소도시\n상급 지역으로 이동!\n정찰 완료!\n내 점령 포탈 4/4\n정찰 현황 0/4\nAuto\n가방\n보상\n미션\n8시간 46분 59초 후 갱신 가능\n사무실\n교환소\n랜드마크\n의뢰 지도") == CrumbsBotEngine.Screen.MAP)
+    t("classify v7.1: 의뢰 지도 글자가 없으면 랜드마크/사무실/교환소 만으로는 OTHER",
+        E.classifyScreen("랜드마크\n사무실\n교환소") == CrumbsBotEngine.Screen.OTHER)
+    t("classify v7.1: 상점 교환소 → OTHER", E.classifyScreen("상점\n교환소\n미션") == CrumbsBotEngine.Screen.OTHER)
+    t("classify v7.1: 알약 글자만 → OTHER", E.classifyScreen("이면 18단 · 79.7% (피해 15%)") == CrumbsBotEngine.Screen.OTHER)
+    t("classify v7.1: 지도 글자여도 공격하기 패널이면 PREP 우선",
+        E.classifyScreen("의뢰 지도\n내 점령 포탈 4/4\n공격하기 8/10") == CrumbsBotEngine.Screen.PREP)
 
     // ---- 9. 지도 HUD / 배지 / 고용 / 티켓 ----
     t("parseScoutCount: 정찰 현황 1/4 → 1", E.parseScoutCount("정찰 현황 1/4 (i)") == 1)

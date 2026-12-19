@@ -44,6 +44,15 @@ fun main() {
         E.classifyScreen("부스러기 쟁탈전\n의뢰 지도\n3급지 여유로운 소도시\n정찰 현황 4/4\nAuto") == PartTimeBotEngine.Screen.MAP)
     t("classify: 상점 화면 → OTHER", E.classifyScreen("상점\n교환소\n미션") == PartTimeBotEngine.Screen.OTHER)
     t("classify: 빈 글자 → OTHER", E.classifyScreen("") == PartTimeBotEngine.Screen.OTHER)
+    // ---- 1-b. v7.1 실기기: 알약이 "동행 쿠키" 제목을 가려도 SELECT / MAP 인식 ----
+    t("classify v7.1: 제목 가려져도 자격요건+수퍼클리어+골라보기+아르바이트시작 → SELECT",
+        E.classifyScreen("수퍼 클리어\n확률\nx0 5.00%\n자격 요건 0/2\n방어형 쿠키 2명 포함\nSSR/TSSR 쿠키 포함\n골라보기\n돌아가기\n아르바이트 시작") == PartTimeBotEngine.Screen.SELECT)
+    t("classify v7.1: 자격요건 + 골라보기 만 → SELECT", E.classifyScreen("자격 요건 1/2\n골라보기") == PartTimeBotEngine.Screen.SELECT)
+    t("classify v7.1: 수퍼클리어 + 아르바이트시작 → SELECT", E.classifyScreen("수퍼 클리어\n아르바이트 시작") == PartTimeBotEngine.Screen.SELECT)
+    t("classify v7.1: 제목 없이 내 점령 포탈 + 정찰 현황 → MAP",
+        E.classifyScreen("내 점령 포탈 4/4\n정찰 현황 1/4\nAuto") == PartTimeBotEngine.Screen.MAP)
+    t("classify v7.1: 의뢰 지도 + 랜드마크 → MAP", E.classifyScreen("의뢰 지도\n랜드마크") == PartTimeBotEngine.Screen.MAP)
+    t("classify v7.1: 랜드마크/사무실만으로는 OTHER", E.classifyScreen("랜드마크\n사무실") == PartTimeBotEngine.Screen.OTHER)
 
     // ---- 2. 자격 요건 해석 ----
     val dark2 = E.parseRequirement("어둠속성 쿠키 2명 포함")

@@ -125,6 +125,21 @@ object CookieRankEngine {
         return s.trim { !it.isLetterOrDigit() && it != ' ' }
     }
 
+    /**
+     * v7.1: 쿠키 상세 패널 전체를 한 번에 OCR 한 글자에서 쿠키 이름을 고른다 (폴백용).
+     *  1) 전체 글자에서 공식 쿠키 이름과 바로 맞는 것을 먼저 찾고(matchCookie),
+     *  2) 없으면 "쿠키"가 들어간 줄(이름 배년)을 골라 다듬는다.
+     */
+    fun pickCookieName(text: String): String {
+        val m = matchCookie(text)
+        if (m != null) return m.name
+        for (line in text.lines()) {
+            val s = cleanRawName(line)
+            if (s.length >= 2 && s.contains("쿠키")) return s
+        }
+        return ""
+    }
+
     /** 두 글자 묶음(bigram) Dice 유사도 0.0~1.0 (OCR 한두 글자 오차 흡수용). */
     fun bigramDice(a: String, b: String): Double {
         if (a.length < 2 || b.length < 2) return if (a == b) 1.0 else 0.0
@@ -200,11 +215,14 @@ object CookieRankEngine {
     // OCR 숫자 읽기
     // ---------------------------------------------------------------------
 
-    /** "Level 140/140", "Level 1 /140", "1/140" → 현재 레벨(1..200). 못 읽으면 null. */
+    /**
+     * "Level 140/140" · "Level 1 /140" · "1/140" · "Lv.140" · "Lv 140/140" · "레벨 140" → 현재 레벨(1..200).
+     * 못 읽으면 null. (v7.1: "Lv." · "Lv " · "레벨" 표기도 인정)
+     */
     fun parseLevel(text: String): Int? {
         val flat = flatten(text)
         if (flat.isEmpty()) return null
-        val m = Regex("(?i)level(\\d{1,3})(?:/(\\d{2,3}))?").find(flat)
+        val m = Regex("(?i)(?:level|lv|레벨)\\.?(\\d{1,3})(?:/(\\d{2,3}))?").find(flat)
         if (m != null) {
             val v = m.groupValues[1].toIntOrNull()
             if (v != null && v in 1..200) return v
@@ -214,7 +232,7 @@ object CookieRankEngine {
             val v = m2.groupValues[1].toIntOrNull()
             if (v != null && v in 1..200) return v
         }
-        val m3 = Regex("(?i)(?:level|레벨)(\\d{1,3})").find(flat)
+        val m3 = Regex("(?i)(?:level|lv|레벨)\\.?(\\d{1,3})").find(flat)
         if (m3 != null) {
             val v = m3.groupValues[1].toIntOrNull()
             if (v != null && v in 1..200) return v

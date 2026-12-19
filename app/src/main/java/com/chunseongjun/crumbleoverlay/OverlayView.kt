@@ -488,7 +488,10 @@ class OverlayView(
         btnCrumbsToggle.setTypeface(Typeface.DEFAULT_BOLD)
         btnCrumbsToggle.gravity = Gravity.CENTER
         btnCrumbsToggle.setPadding(dp(6), dp(2), dp(6), dp(2))
-        btnCrumbsToggle.setOnClickListener { listener.onCrumbsToggle() }
+        btnCrumbsToggle.setOnClickListener {
+            listener.onCrumbsToggle()
+            if (lastModel?.crumbsAuto == true) collapse()
+        }
         crumbsRow.addView(btnCrumbsToggle, LinearLayout.LayoutParams(0, dp(36), 1f))
 
         panel.addView(
@@ -532,7 +535,10 @@ class OverlayView(
         btnCrumbsFullToggle.setTypeface(Typeface.DEFAULT_BOLD)
         btnCrumbsFullToggle.gravity = Gravity.CENTER
         btnCrumbsFullToggle.setPadding(dp(6), dp(2), dp(6), dp(2))
-        btnCrumbsFullToggle.setOnClickListener { listener.onCrumbsFullToggle() }
+        btnCrumbsFullToggle.setOnClickListener {
+            listener.onCrumbsFullToggle()
+            if (lastModel?.crumbsFull == true) collapse()
+        }
         fullRow.addView(btnCrumbsFullToggle, LinearLayout.LayoutParams(0, dp(36), 1f))
 
         panel.addView(
@@ -576,7 +582,10 @@ class OverlayView(
         btnPartTimeToggle.setTypeface(Typeface.DEFAULT_BOLD)
         btnPartTimeToggle.gravity = Gravity.CENTER
         btnPartTimeToggle.setPadding(dp(6), dp(2), dp(6), dp(2))
-        btnPartTimeToggle.setOnClickListener { listener.onPartTimeToggle() }
+        btnPartTimeToggle.setOnClickListener {
+            listener.onPartTimeToggle()
+            if (lastModel?.partTime == true) collapse()
+        }
         ptRow.addView(btnPartTimeToggle, LinearLayout.LayoutParams(0, dp(36), 1f))
 
         panel.addView(
@@ -620,7 +629,10 @@ class OverlayView(
         btnArenaToggle.setTypeface(Typeface.DEFAULT_BOLD)
         btnArenaToggle.gravity = Gravity.CENTER
         btnArenaToggle.setPadding(dp(6), dp(2), dp(6), dp(2))
-        btnArenaToggle.setOnClickListener { listener.onArenaToggle() }
+        btnArenaToggle.setOnClickListener {
+            listener.onArenaToggle()
+            if (lastModel?.arenaAuto == true) collapse()
+        }
         arRow.addView(btnArenaToggle, LinearLayout.LayoutParams(0, dp(36), 1f))
 
         panel.addView(
@@ -664,7 +676,10 @@ class OverlayView(
         btnCookieToggle.setTypeface(Typeface.DEFAULT_BOLD)
         btnCookieToggle.gravity = Gravity.CENTER
         btnCookieToggle.setPadding(dp(6), dp(2), dp(6), dp(2))
-        btnCookieToggle.setOnClickListener { listener.onCookieDungeonToggle() }
+        btnCookieToggle.setOnClickListener {
+            listener.onCookieDungeonToggle()
+            if (lastModel?.cookieDungeon == true) collapse()
+        }
         vdRow.addView(btnCookieToggle, LinearLayout.LayoutParams(0, dp(36), 1f))
 
         btnCookieStop.text = context.getString(R.string.vd_overlay_stop)
@@ -757,6 +772,17 @@ class OverlayView(
         panel.visibility = if (expanded) View.VISIBLE else View.GONE
         clampIntoViewport()
     }
+
+    /** v7.1: 봇 자동을 켜면 패널을 접어 게임 화면(OCR)을 가리지 않게 한다 — 헤더를 눌렀을 때와 같은 동작. */
+    fun collapse() {
+        if (!expanded) return
+        expanded = false
+        panel.visibility = View.GONE
+        clampIntoViewport()
+    }
+
+    /** v7.1: 지금 펼쳐진 상태인가? (OverlayService 가 캡처 동안 숨길지 판단) */
+    fun isExpanded(): Boolean = expanded
 
     private fun clampIntoViewport() {
         try {

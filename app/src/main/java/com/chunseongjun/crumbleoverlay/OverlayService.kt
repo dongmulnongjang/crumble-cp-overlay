@@ -25,6 +25,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -36,6 +37,8 @@ import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToLong
 
 /**
@@ -115,9 +118,11 @@ class OverlayService : Service() {
         private const val BOSS_HP_RIM_THRESHOLD = 0.03
 
         // 보스 등장 판정(연속 프레임), 해제(재무장) 판정, 자동 이동 최소 간격
+        // v7.1: 보스 이동은 "BOSS" 인트로 배너(BossBanner · 주황 대각선 띠 + 주황 글씨)를
+        //   한 프레임만 보여도 바로 발동한다. (BOSS_CONFIRM_FRAMES 는 전투 중 HUD 표시용)
         private const val BOSS_CONFIRM_FRAMES = 2
         private const val BOSS_CLEAR_FRAMES = 2
-        private const val BOSS_MOVE_COOLDOWN_MS = 12000L
+        private const val BOSS_MOVE_COOLDOWN_MS = 15000L
 
         // -----------------------------------------------------------------
         // 부스러기 쟁탈전 자동 수거 (선택 기능 · 기본 OFF)
@@ -137,17 +142,31 @@ class OverlayService : Service() {
         //      "획득한 보상"     y 656..673 (가운데에서 +0.141W .. +0.172W)
         //      -> x 5%~95% of W, y = H/2 + (-0.36W .. +0.20W)
         // -----------------------------------------------------------------
+        // v7.1: 실기기(S23 Ultra) 확인 — 상단 제목 배너 위쪽이 잘리지 않게 Y0=0.05, 아래 여유 Y1=0.30
         private const val CRUMBS_GUARD_X0 = 0.285
-        private const val CRUMBS_GUARD_Y0 = 0.135
+        private const val CRUMBS_GUARD_Y0 = 0.05
         private const val CRUMBS_GUARD_X1 = 0.725
-        private const val CRUMBS_GUARD_Y1 = 0.265
+        private const val CRUMBS_GUARD_Y1 = 0.30
         private const val CRUMBS_POPUP_X0 = 0.05
         private const val CRUMBS_POPUP_X1 = 0.95
         private const val CRUMBS_POPUP_DY0 = -0.36
         private const val CRUMBS_POPUP_DY1 = 0.20
+        // v7.1: 상단 제목 OCR 이 흔들릴 때 아래쪽 지도 HUD/버튼 줄로 의뢰 지도임을 재확인
+        //   (아래에서부터 W 기준: 화면 아래 0.62W ~ 0.01W = 갱신 가능 · 내 점령 포탈 · 정찰 현황 · 사무실/교환소/랜드마크/의뢰 지도)
+        private const val CRUMBS_FALLBACK_FROM_BOTTOM_TOP = 0.62
+        private const val CRUMBS_FALLBACK_FROM_BOTTOM_BOTTOM = 0.01
+        private const val CRUMBS_FALLBACK_KEYWORDS = "내점령,정찰현황,랜드마크,사무실,교환소,갱신가능"
+        // v7.1: 슬롯 탭 뒤 보상 팝업 대신 열리는 포탈 상세 패널 확인 · 닫기 (v3 수거)
+        //   실측(1000325863, 955×2048): Lv.17 포탈 · 남은 보상량 · 1시간당 획득 수량 · 보상 받기 · 점령 포기
+        //   박스: x 0.02..0.98W, 아래에서부터 0.98W ~ 0.37W (아래 HUD/버튼 줄은 빼고 패널만)
+        private const val CRUMBS_DETAIL_X0 = 0.02
+        private const val CRUMBS_DETAIL_X1 = 0.98
+        private const val CRUMBS_DETAIL_FROM_BOTTOM_TOP = 0.98
+        private const val CRUMBS_DETAIL_FROM_BOTTOM_BOTTOM = 0.37
+        private const val CRUMBS_DETAIL_KEYWORDS = "남은보상량,보상받기,점령포기,시간당획득수량"
         private const val CRUMBS_MAX_SLOTS = 4
         private const val CRUMBS_POPUP_SETTLE_MS = 900L   // 슬롯 탭 → 보상 팝업이 다 뜰 때까지
-        private const val CRUMBS_AFTER_CLOSE_MS = 600L    // 주황 X 탭 → 팝업이 닫혀 다음 슬롯 탭까지
+        private const val CRUMBS_AFTER_CLOSE_MS = 600L    // 주황 X/뒤로가기 탭 → 닫혀 다음 슬롯 탭까지
         private const val CRUMBS_NEXT_SLOT_MS = 300L      // 팝업이 없을 때 다음 슬롯까지
         private const val CRUMBS_TICK_MS = 15000L         // 주기 확인 간격(15초)
         private const val CRUMBS_GUARD_KEYWORDS = "부스러기,의뢰,쟁탈전"
@@ -168,8 +187,10 @@ class OverlayService : Service() {
         // 화면 전체 판별 OCR 박스 (위에서부터 0.19W ~ 아래에서 0.025W)
         private const val FA_PROBE_X0 = 0.02
         private const val FA_PROBE_X1 = 0.98
-        private const val FA_PROBE_Y0 = 0.19
+        private const val FA_PROBE_Y0 = 0.05
         private const val FA_PROBE_FROM_BOTTOM = 0.025
+        // v7.1: 오버레이를 접은 뒤 첫 OCR 전에 화면이 정리될 시간 (오버레이 패널이 OCR 을 가리지 않게)
+        private const val OVERLAY_SETTLE_MS = 400L
         // 공격 준비 패널 안내 줄 (공격 성공 보상 / 정령 획득 확률 / 1시간 누적 보상 / 남은 보상량)
         private const val FA_INFO_X0 = 0.02
         private const val FA_INFO_X1 = 0.98
@@ -346,18 +367,23 @@ class OverlayService : Service() {
         //      스테퍼 숫자 x 0.50~0.68W, k 0.55~0.425W / 도전하기 버튼 x 0.28~0.72W, k 0.43~0.27W
         //  * 탭 좌표는 AutoMoveAccessibilityService 의 CD_* 상수 (cookieNextPoint · cookieLvResetPoint …)
         // -----------------------------------------------------------------
-        private const val VD_NAME_X0 = 0.14
-        private const val VD_NAME_Y0 = 1.14
-        private const val VD_NAME_X1 = 0.88
-        private const val VD_NAME_Y1 = 1.32
-        private const val VD_LEVEL_X0 = 0.60
-        private const val VD_LEVEL_Y0 = 1.515
-        private const val VD_LEVEL_X1 = 0.88
-        private const val VD_LEVEL_Y1 = 1.605
-        private const val VD_ATK_X0 = 0.16
-        private const val VD_ATK_Y0 = 1.625
-        private const val VD_ATK_X1 = 0.36
-        private const val VD_ATK_Y1 = 1.705
+        private const val VD_NAME_X0 = 0.08
+        private const val VD_NAME_Y0 = 1.00
+        private const val VD_NAME_X1 = 0.92
+        private const val VD_NAME_Y1 = 1.42
+        private const val VD_LEVEL_X0 = 0.45
+        private const val VD_LEVEL_Y0 = 1.38
+        private const val VD_LEVEL_X1 = 0.96
+        private const val VD_LEVEL_Y1 = 1.75
+        private const val VD_ATK_X0 = 0.08
+        private const val VD_ATK_Y0 = 1.48
+        private const val VD_ATK_X1 = 0.48
+        private const val VD_ATK_Y1 = 1.85
+        // v7.1: 위 세 밴스 중 하나라도 못 읽으면 상세 패널 전체를 한 번 더 OCR 하는 폴백 밴스
+        private const val VD_FULL_X0 = 0.04
+        private const val VD_FULL_Y0 = 0.95
+        private const val VD_FULL_X1 = 0.96
+        private const val VD_FULL_Y1 = 1.90
         private const val VD_POPUP_X0 = 0.06
         private const val VD_POPUP_X1 = 0.94
         private const val VD_POPUP_KTOP = 0.58
@@ -429,9 +455,12 @@ class OverlayService : Service() {
 
     // 보스 화면 감지 상태 (메인 스레드에서만 읽고 쓴다)
     private var bossVisible = false
+    private var bossIntroVisible = false
+    private var bossHudVisible = false
     private var bossStreak = 0
     private var noBossStreak = 0
     private var lastBossMoveAt = 0L
+    private var overlayHiddenForCapture = false
 
     // 부스러기 쟁탈전 자동 수거 상태 (메인 스레드에서만 읽고 쓴다)
     private var crumbsRunning = false
@@ -575,6 +604,7 @@ class OverlayService : Service() {
     private var arPaidRefreshes = 0
     private var arFreeRefreshes = 0
     private var arTickets = -1
+    private var arTicketLabel = ""
     private var arLastAttemptAt = 0L
     private var arInfoRed = 0.0
     private var arInfoWhite = 0.0
@@ -1166,9 +1196,12 @@ class OverlayService : Service() {
         busy = false
         pendingTasks = 0
         bossVisible = false
+        bossIntroVisible = false
+        bossHudVisible = false
         bossStreak = 0
         noBossStreak = 0
         lastBossMoveAt = 0L
+        overlayHiddenForCapture = false
         val wasCrumbs = crumbsRunning
         val wasFull = fullAutoRunning
         val wasPt = ptRunning
@@ -1349,12 +1382,21 @@ class OverlayService : Service() {
         if (image == null) return
 
         var bossNow = false
+        var bossIntroNow = false
         var cpBitmap: Bitmap? = null
         var stageBitmap: Bitmap? = null
         var bossNameBitmap: Bitmap? = null
         try {
             val w = image.width
-            // 1) 색 비율만으로 보스 화면인지 먼저 판정한다 (OCR 없이 빠름).
+            // 1) 색 비율만으로 보스 상태를 먼저 판정한다 (OCR 없이 빠름).
+            //    bossIntroNow: 화면 가운데 "BOSS" 인트로 배너 (v7.1 · 1프레임 즉시 발동)
+            //    bossNow:      전투 중 보스 HUD (빨간 배지 + HP 바 · 표시용)
+            bossIntroNow = try {
+                detectBossIntro(image)
+            } catch (t: Throwable) {
+                Log.w(TAG, "boss intro detect failed", t)
+                false
+            }
             bossNow = try {
                 detectBoss(image)
             } catch (t: Throwable) {
@@ -1385,8 +1427,16 @@ class OverlayService : Service() {
             } else {
                 cropBand(image, stX0, stY0, stX1, stY1)
             }
-            // 3) 보스 화면이면 보스 이름 박스도 잘라 둔다 (OCR 은 상승 에지에서 한 번만).
-            val bnCrop = if (bossNow) cropBand(image, bnX0, bnY0, bnX1, bnY1) else null
+            // 3) 보스 이름 박스: v7.1 — 인트로 배너 화면이면 배너 아래 검은 알약(보스 이름),
+            //    아니면 기존 전투 HUD 이름 박스. (OCR 은 상승 에지에서 한 번만)
+            val bnCrop = if (bossIntroNow) {
+                val ib = BossBanner.introNameBoxPx(w)
+                cropBand(image, ib[0], ib[1], ib[2], ib[3])
+            } else if (bossNow) {
+                cropBand(image, bnX0, bnY0, bnX1, bnY1)
+            } else {
+                null
+            }
             if (cpCrop != null) cpBitmap = upscale2x(cpCrop)
             if (stCrop != null) stageBitmap = upscale2x(stCrop)
             if (bnCrop != null) bossNameBitmap = upscale2x(bnCrop)
@@ -1401,11 +1451,12 @@ class OverlayService : Service() {
 
         val cpToRead = cpBitmap
         val stageToRead = stageBitmap
-        val bossFrame = bossNow
+        val bossHudFrame = bossNow
+        val bossIntroFrame = bossIntroNow
         val bossNameToRead = bossNameBitmap
-        if (cpToRead == null && stageToRead == null && !bossFrame) return
+        if (cpToRead == null && stageToRead == null && !bossHudFrame && !bossIntroFrame) return
         mainHandler.post {
-            onBossFrame(bossFrame, bossNameToRead)
+            onBossFrame(bossIntroFrame, bossHudFrame, bossNameToRead)
             dispatchRecognition(cpToRead, stageToRead)
         }
     }
@@ -1500,33 +1551,133 @@ class OverlayService : Service() {
     }
 
     /**
+     * v7.1: 화면 가운데 "BOSS" 인트로 배너 판별 (색 비율만 · OCR 없음 · 1프레임 즉시).
+     *  - BOSS 글씨 박스(BossBanner.introBoxPx) 안 주황-빨강 채움 비율 >= BossBanner.MIN_LETTER_ORANGE_RATIO
+     *  - 대각선 띠 밴드(BossBanner.ribbonBandPx)에서 세로로 이어지는 주황 띠가 있는 열 비율 >= MIN_RIBBON_COVERAGE
+     * 실측(955×2048): 인트로 0.219 / 0.73 · 전투중 HUD 0.001 / 0.00 · 일반 0.000 / 0.05 · 소환연출 0.001 / 0.60
+     */
+    private fun detectBossIntro(image: Image): Boolean {
+        val w = image.width
+        val h = image.height
+        if (w <= 0 || h <= 0) return false
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        if (pixelStride != 4) return false
+        val limit = buffer.limit()
+
+        // 1) BOSS 글씨 주황-빨강 채움 비율
+        val ib = BossBanner.introBoxPx(w, h)
+        val lx0 = ib[0].coerceIn(0, w - 1)
+        val lx1 = ib[2].coerceIn(lx0 + 1, w)
+        val ly0 = ib[1].coerceIn(0, h - 1)
+        val ly1 = ib[3].coerceIn(ly0 + 1, h)
+        var letterPx = 0
+        var letterTotal = 0
+        var y = ly0
+        while (y < ly1) {
+            val row = y * rowStride
+            var x = lx0
+            while (x < lx1) {
+                val idx = row + x * 4
+                if (idx + 3 < limit) {
+                    val r = buffer.get(idx).toInt() and 0xFF
+                    val g = buffer.get(idx + 1).toInt() and 0xFF
+                    val b = buffer.get(idx + 2).toInt() and 0xFF
+                    letterTotal++
+                    if (BossBanner.isLetterOrange(r, g, b)) letterPx++
+                }
+                x += 2
+            }
+            y += 2
+        }
+        val letterRatio = if (letterTotal > 0) letterPx.toDouble() / letterTotal else 0.0
+        if (letterRatio < BossBanner.MIN_LETTER_ORANGE_RATIO) {
+            Log.v(TAG, "boss intro? no (letterOrange=" + String.format(Locale.US, "%.3f", letterRatio) + ")")
+            return false
+        }
+
+        // 2) 대각선 주황 띠가 화면 가로를 가로지르는지 (열마다 세로로 이어지는 주황 픽셀 길이)
+        val rb = BossBanner.ribbonBandPx(w, h)
+        val by0 = rb[1].coerceIn(0, h - 1)
+        val by1 = rb[3].coerceIn(by0 + 1, h)
+        val minRun = ((BossBanner.RIBBON_MIN_RUN_FRAC_W * w) / 2.0).toInt().coerceAtLeast(1)
+        var okCols = 0
+        var totalCols = 0
+        var x = 0
+        while (x < w) {
+            val col = x * 4
+            var run = 0
+            var best = 0
+            y = by0
+            while (y < by1) {
+                val idx = y * rowStride + col
+                var ribbonPx = false
+                if (idx + 3 < limit) {
+                    val r = buffer.get(idx).toInt() and 0xFF
+                    val g = buffer.get(idx + 1).toInt() and 0xFF
+                    val b = buffer.get(idx + 2).toInt() and 0xFF
+                    ribbonPx = BossBanner.isRibbonOrange(r, g, b)
+                }
+                if (ribbonPx) {
+                    run++
+                    if (run > best) best = run
+                } else {
+                    run = 0
+                }
+                y += 2
+            }
+            totalCols++
+            if (best >= minRun) okCols++
+            x += 2
+        }
+        val coverage = if (totalCols > 0) okCols.toDouble() / totalCols else 0.0
+        val isIntro = BossBanner.isIntroBanner(letterRatio, coverage)
+        Log.v(
+            TAG,
+            "boss intro=" + isIntro +
+                " (letterOrange=" + String.format(Locale.US, "%.3f", letterRatio) +
+                ", ribbonCov=" + String.format(Locale.US, "%.3f", coverage) + ")"
+        )
+        return isIntro
+    }
+
+    /**
      * 메인 스레드에서만 호출된다.
-     * 보스 화면이 2프레임 연속으로 잡히면 "살아 있음"으로 바꾸고(상승 에지) 보스 동작을 한 번 실행한다.
-     * 보스가 2프레임 연속으로 사라져야 다시 재무장하므로, 보스가 살아 있는 동안에는 반복하지 않는다.
-     * 보스 동작은 마지막 실행으로부터 12초가 지났을 때만 다시 실행한다.
+     * v7.1: "BOSS" 인트로 배너(introDetected)는 한 프레임만 보여도 바로 발동한다(대기 없음) →
+     *   보스 등장 즉시 오른쪽 이동 / 프리셋 자동 전환.
+     *   배너가 BOSS_CLEAR_FRAMES 프레임 연속 사라져야 다시 재무장하므로 전투 중에는 반복하지 않는다.
+     *   전투 중 보스 HUD(hudDetected)는 헤더 "보스●" 표시용으로만 쓰고 이동 트리거로 쓰지 않는다.
      *
      * bossNameBitmap 은 이 프레임에서 잘라 둔 보스 이름 박스 — 상승 에지일 때만 OCR 하고, 아니면 바로 버린다.
      */
-    private fun onBossFrame(detected: Boolean, bossNameBitmap: Bitmap? = null) {
+    private fun onBossFrame(introDetected: Boolean, hudDetected: Boolean, bossNameBitmap: Bitmap? = null) {
         if (!running) {
             bossNameBitmap?.recycle()
             return
         }
         var rising = false
-        if (detected) {
+        if (introDetected) {
             noBossStreak = 0
-            bossStreak++
-            if (!bossVisible && bossStreak >= BOSS_CONFIRM_FRAMES) {
-                bossVisible = true
+            if (!bossIntroVisible) {
+                bossIntroVisible = true
                 rising = true
             }
         } else {
-            bossStreak = 0
             noBossStreak++
-            if (bossVisible && noBossStreak >= BOSS_CLEAR_FRAMES) {
-                bossVisible = false
+            if (bossIntroVisible && noBossStreak >= BOSS_CLEAR_FRAMES) {
+                bossIntroVisible = false
             }
         }
+        if (hudDetected) {
+            bossStreak++
+            if (bossStreak >= BOSS_CONFIRM_FRAMES) bossHudVisible = true
+        } else {
+            bossStreak = 0
+            bossHudVisible = false
+        }
+        bossVisible = bossIntroVisible || bossHudVisible
         if (rising) {
             // 비트맵의 소유권이 onBossConfirmed 로 넘어간다 (OCR 후 recycle).
             onBossConfirmed(bossNameBitmap)
@@ -1822,7 +1973,10 @@ class OverlayService : Service() {
             val gb = tabBox(TabletGeometry.crumbsGuardBox(w.toFloat()))
             gx0 = gb[0]; gy0 = gb[1]; gx1 = gb[2]; gy1 = gb[3]
         }
-        captureBandNow(gx0, gy0, gx1, gy1) { bmp -> onCrumbsGuardCaptured(bmp, gen) }
+        // v7.1: 오버레이를 접은 직후 화면이 정리될 시간을 준 뒤 첫 확인을 한다
+        mainHandler.postDelayed({
+            if (isCrumbsActive(gen)) captureBandNow(gx0, gy0, gx1, gy1) { bmp -> onCrumbsGuardCaptured(bmp, gen) }
+        }, OVERLAY_SETTLE_MS)
     }
 
     /** OCR 글자에서 공백을 모두 지우고 키워드가 하나라도 들어 있는지 본다. */
@@ -1855,17 +2009,68 @@ class OverlayService : Service() {
                         Log.i(TAG, "crumbs guard ok: " + result.text.replace("\n", " "))
                         tapCrumbsSlot(gen)
                     } else {
-                        Log.i(TAG, "crumbs guard miss: " + result.text.replace("\n", " "))
-                        finishCrumbs(getString(R.string.crumbs_not_map))
+                        // v7.1: 상단 장식 제목 OCR 이 흔들리면 아래쪽 지도 HUD/버튼 줄로 한 번 더 확인
+                        Log.i(TAG, "crumbs guard miss (title): " + result.text.replace("\n", " ") + " → bottom fallback")
+                        captureCrumbsFallback(gen)
                     }
                 }
                 .addOnFailureListener { e ->
                     Log.w(TAG, "crumbs guard ocr failed", e)
-                    if (isCrumbsActive(gen)) finishCrumbs(getString(R.string.crumbs_not_map))
+                    if (isCrumbsActive(gen)) captureCrumbsFallback(gen)
                 }
                 .addOnCompleteListener { bitmap.recycle() }
         } catch (t: Throwable) {
             Log.w(TAG, "crumbs guard ocr start failed", t)
+            bitmap.recycle()
+            if (isCrumbsActive(gen)) finishCrumbs(getString(R.string.crumbs_not_map))
+        }
+    }
+
+    /**
+     * v7.1: 상단 제목을 못 읽었을 때 화면 아래쪽(갱신 가능 · 내 점령 포탈 · 정찰 현황 ·
+     * 사무실/교환소/랜드마크/의뢰 지도 버튼 줄)을 OCR 해 의뢰 지도인지 다시 확인한다.
+     */
+    private fun captureCrumbsFallback(gen: Int) {
+        if (!isCrumbsActive(gen)) return
+        val w = screenW
+        val h = screenH
+        val fx0 = 0
+        val fx1 = w
+        val fy0 = (h - CRUMBS_FALLBACK_FROM_BOTTOM_TOP * w).toInt()
+        val fy1 = (h - CRUMBS_FALLBACK_FROM_BOTTOM_BOTTOM * w).toInt()
+        captureBandNow(fx0, fy0, fx1, fy1) { bmp -> onCrumbsFallbackCaptured(bmp, gen) }
+    }
+
+    private fun onCrumbsFallbackCaptured(bitmap: Bitmap?, gen: Int) {
+        if (!isCrumbsActive(gen)) {
+            bitmap?.recycle()
+            return
+        }
+        val rec = recognizer
+        if (bitmap == null || rec == null) {
+            bitmap?.recycle()
+            finishCrumbs(getString(R.string.crumbs_not_map))
+            return
+        }
+        try {
+            rec.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { result ->
+                    if (!isCrumbsActive(gen)) return@addOnSuccessListener
+                    if (containsAnyKeyword(result.text, CRUMBS_FALLBACK_KEYWORDS)) {
+                        Log.i(TAG, "crumbs fallback ok: " + result.text.replace("\n", " ").take(80))
+                        tapCrumbsSlot(gen)
+                    } else {
+                        Log.i(TAG, "crumbs fallback miss: " + result.text.replace("\n", " ").take(80))
+                        finishCrumbs(getString(R.string.crumbs_not_map))
+                    }
+                }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "crumbs fallback ocr failed", e)
+                    if (isCrumbsActive(gen)) finishCrumbs(getString(R.string.crumbs_not_map))
+                }
+                .addOnCompleteListener { bitmap.recycle() }
+        } catch (t: Throwable) {
+            Log.w(TAG, "crumbs fallback ocr start failed", t)
             bitmap.recycle()
             if (isCrumbsActive(gen)) finishCrumbs(getString(R.string.crumbs_not_map))
         }
@@ -1921,8 +2126,9 @@ class OverlayService : Service() {
                         crumbsCollected++
                         tapCrumbsClose(gen)
                     } else {
-                        Log.i(TAG, "crumbs no popup on slot " + crumbsSlot)
-                        advanceCrumbsSlot(gen, false)
+                        // v7.1: 보상이 없으면 포탈 상세 패널이 열린다 → 그 때만 뒤로가기로 닫는다
+                        Log.i(TAG, "crumbs no popup on slot " + crumbsSlot + " → detail panel check")
+                        captureCrumbsDetail(gen)
                     }
                 }
                 .addOnFailureListener { e ->
@@ -1935,6 +2141,75 @@ class OverlayService : Service() {
             bitmap.recycle()
             if (isCrumbsActive(gen)) advanceCrumbsSlot(gen, false)
         }
+    }
+
+    /**
+     * v7.1: 슬롯 탭 뒤 보상 팝업이 없을 때, 포탈 상세 패널(남은 보상량 · 1시간당 획득 수량 ·
+     * 보상 받기 · 점령 포기)이 열렸는지 확인할 박스를 캡처한다.
+     */
+    private fun captureCrumbsDetail(gen: Int) {
+        if (!isCrumbsActive(gen)) return
+        val w = screenW
+        val h = screenH
+        val dx0 = (CRUMBS_DETAIL_X0 * w).toInt()
+        val dx1 = (CRUMBS_DETAIL_X1 * w).toInt()
+        val dy0 = (h - CRUMBS_DETAIL_FROM_BOTTOM_TOP * w).toInt()
+        val dy1 = (h - CRUMBS_DETAIL_FROM_BOTTOM_BOTTOM * w).toInt()
+        captureBandNow(dx0, dy0, dx1, dy1) { bmp -> onCrumbsDetailCaptured(bmp, gen) }
+    }
+
+    private fun onCrumbsDetailCaptured(bitmap: Bitmap?, gen: Int) {
+        if (!isCrumbsActive(gen)) {
+            bitmap?.recycle()
+            return
+        }
+        val rec = recognizer
+        if (bitmap == null || rec == null) {
+            // 상세 패널인지 확인하지 못하면 하단 버튼을 누르지 않고 다음 슬롯으로 넘어간다.
+            bitmap?.recycle()
+            advanceCrumbsSlot(gen, false)
+            return
+        }
+        try {
+            rec.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { result ->
+                    if (!isCrumbsActive(gen)) return@addOnSuccessListener
+                    if (containsAnyKeyword(result.text, CRUMBS_DETAIL_KEYWORDS)) {
+                        Log.i(TAG, "crumbs detail panel open on slot " + crumbsSlot + " → back arrow close")
+                        tapCrumbsBack(gen)
+                    } else {
+                        Log.i(TAG, "crumbs detail panel no on slot " + crumbsSlot)
+                        advanceCrumbsSlot(gen, false)
+                    }
+                }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "crumbs detail ocr failed", e)
+                    if (isCrumbsActive(gen)) advanceCrumbsSlot(gen, false)
+                }
+                .addOnCompleteListener { bitmap.recycle() }
+        } catch (t: Throwable) {
+            Log.w(TAG, "crumbs detail ocr start failed", t)
+            bitmap.recycle()
+            if (isCrumbsActive(gen)) advanceCrumbsSlot(gen, false)
+        }
+    }
+
+    /**
+     * 포탈 상세 패널이 확인됐을 때만 부른다: 아래 가운데 주황 뒤로가기(↩, X 와 같은 자리)를 탭해
+     * 패널을 닫는다. (맨 지도에서는 절대 부르지 않는다 — 거기서 누르면 의뢰 지도가 닫힌다)
+     */
+    private fun tapCrumbsBack(gen: Int) {
+        if (!isCrumbsActive(gen)) return
+        val w = screenW.toFloat()
+        val h = screenH.toFloat()
+        val pt = AutoMoveAccessibilityService.crumbsClosePoint(w, h)
+        val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+        if (!ok) {
+            finishCrumbs(getString(R.string.crumbs_tap_failed))
+            return
+        }
+        Log.i(TAG, "crumbs detail panel close (back arrow) (" + pt.x + "," + pt.y + ")")
+        advanceCrumbsSlot(gen, true)
     }
 
     /** 보상 팝업이 확인됐을 때만 부른다: 아래 가운데 주황 X 를 탭해 팝업을 닫는다. */
@@ -1999,12 +2274,40 @@ class OverlayService : Service() {
     }
 
     /**
+     * v7.1: 오버레이 패널이 펼쳐진 상태면 캡처하는 동안만 아주 잠깐 숨긴다.
+     *  - 펼친 패널이 화면 왼쪽을 크게 가려 OCR 이 게임 대신 오버레이 글자를 읽는 문제 방지.
+     *  - 접힌 알약은 작아서 숨기지 않는다 (깜빡임 방지). 메인 스레드에서만 호출된다.
+     */
+    private fun setOverlayCaptureHidden(hidden: Boolean) {
+        if (Looper.myLooper() != Looper.getMainLooper()) return
+        val view = overlayView?.view ?: return
+        if (hidden) {
+            if (overlayView?.isExpanded() == true && !overlayHiddenForCapture) {
+                view.visibility = View.INVISIBLE
+                overlayHiddenForCapture = true
+            }
+        } else if (overlayHiddenForCapture) {
+            view.visibility = View.VISIBLE
+            overlayHiddenForCapture = false
+        }
+    }
+
+    /**
      * 화면을 지금 한 번 캡처해서 (x0,y0)-(x1,y1) 영역만 꺼낸다.
      * scale >= 2 면 2배로 키워서 돌려준다 (작은 글씨 OCR 용).
      * 정규 캡처 루프와 같은 작업 스레드에서 차례대로 실행되며,
      * 화면이 그대로라 새 프레임이 아직 없으면 짧게 몇 번 다시 기다린다.
+     * hideExpandedOverlay=true 면 펼친 오버레이를 캡처 동안만 숨기고, 새 프레임이 올 때까지 잠깐 기다린다.
      */
-    private fun captureRegionNow(x0: Int, y0: Int, x1: Int, y1: Int, scale: Int, callback: (Bitmap?) -> Unit) {
+    private fun captureRegionNow(
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+        scale: Int,
+        hideExpandedOverlay: Boolean = false,
+        callback: (Bitmap?) -> Unit
+    ) {
         val worker = workerHandler
         if (worker == null) {
             mainHandler.post { callback(null) }
@@ -2014,6 +2317,30 @@ class OverlayService : Service() {
             var out: Bitmap? = null
             val reader = imageReader
             if (reader != null && running) {
+                if (hideExpandedOverlay) {
+                    val latch = CountDownLatch(1)
+                    mainHandler.post {
+                        setOverlayCaptureHidden(true)
+                        latch.countDown()
+                    }
+                    try {
+                        latch.await(300, TimeUnit.MILLISECONDS)
+                    } catch (_: InterruptedException) {
+                    }
+                    try {
+                        Thread.sleep(170L)
+                    } catch (_: InterruptedException) {
+                    }
+                    // 숨기기 전에 큐에 남아 있던 옛 프레임을 버린다
+                    try {
+                        reader.acquireLatestImage()?.close()
+                    } catch (_: Throwable) {
+                    }
+                    try {
+                        Thread.sleep(70L)
+                    } catch (_: InterruptedException) {
+                    }
+                }
                 for (attempt in 0 until 10) {
                     if (!running) break
                     val image: Image? = try {
@@ -2041,6 +2368,17 @@ class OverlayService : Service() {
                     } catch (_: InterruptedException) {
                         break
                     }
+                }
+            }
+            if (hideExpandedOverlay) {
+                val latch = CountDownLatch(1)
+                mainHandler.post {
+                    setOverlayCaptureHidden(false)
+                    latch.countDown()
+                }
+                try {
+                    latch.await(300, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
                 }
             }
             val result = out
@@ -2178,7 +2516,8 @@ class OverlayService : Service() {
         faScoutTried = false
         faClearCandidates()
         faSetStatus(if (manual) "1회 테스트 시작 · 의뢰 지도 확인" else "풀자동 시작 · 의뢰 지도 확인")
-        faFullProbe(gen, 0, FaState.MAP_START)
+        // v7.1: 오버레이를 접은 직후 첫 프로브 전에 화면이 정리될 시간을 준다
+        faFullProbe(gen, OVERLAY_SETTLE_MS, FaState.MAP_START)
     }
 
     /** 즉시 중지: 진행 중인 바퀴를 끊고 시퀀스 잠금을 푼다. */
@@ -2225,12 +2564,13 @@ class OverlayService : Service() {
         x1: Int,
         y1: Int,
         scale: Int,
+        hideExpandedOverlay: Boolean = false,
         action: (String) -> Unit
     ) {
         if (!faIsActive(gen)) return
         mainHandler.postDelayed({
             if (!faIsActive(gen)) return@postDelayed
-            captureRegionNow(x0, y0, x1, y1, scale) { bmp ->
+            captureRegionNow(x0, y0, x1, y1, scale, hideExpandedOverlay) { bmp ->
                 if (!faIsActive(gen)) {
                     bmp?.recycle()
                     return@captureRegionNow
@@ -2286,7 +2626,8 @@ class OverlayService : Service() {
         val x1 = (FA_PROBE_X1 * w).toInt()
         val y0 = (FA_PROBE_Y0 * w).toInt()
         val y1 = (h - FA_PROBE_FROM_BOTTOM * w).toInt()
-        faProbeRegion(gen, delayMs, x0, y0, x1, y1, 1) { text ->
+        // v7.1: 전체 판별 프로브는 펼친 오버레이를 캡처 동안만 숨긴다 (패널 글자 오인 방지)
+        faProbeRegion(gen, delayMs, x0, y0, x1, y1, 1, true) { text ->
             if (!faIsActive(gen)) return@faProbeRegion
             faOnProbe(gen, text)
         }
@@ -2322,7 +2663,10 @@ class OverlayService : Service() {
     }
 
     private fun faLooksLikeMapHud(text: String): Boolean =
-        CrumbsBotEngine.containsAny(text, "정찰현황", "갱신가능", "Auto", "가방", "미션")
+        CrumbsBotEngine.containsAny(
+            text, "정찰현황", "갱신가능", "Auto", "가방", "미션",
+            "내점령", "랜드마크", "사무실", "교환소", "의뢰지도"
+        )
 
     private fun faIsCloseableScreen(screen: CrumbsBotEngine.Screen): Boolean = when (screen) {
         CrumbsBotEngine.Screen.LOCKED_PANEL,
@@ -2370,7 +2714,8 @@ class OverlayService : Service() {
                     faFullProbe(gen, 800, FaState.MAP_START)
                 } else {
                     faRetries = 0
-                    faFinish("의뢰 지도 아님 · 대기")
+                    Log.w(TAG, "MAP not matched, ocr=" + CrumbsBotEngine.flatten(text).take(24))
+                    faFinish("의뢰 지도 미인식 · 오버레이 치우고 재시도")
                 }
             }
             else -> faRecover(gen, screen)
@@ -2406,7 +2751,8 @@ class OverlayService : Service() {
             faFullProbe(gen, 900, FaState.MAP_START)
         } else {
             faRetries = 0
-            faFinish("의뢰 지도 아님 · 대기")
+            Log.w(TAG, "MAP not matched (recover), ocr=" + CrumbsBotEngine.flatten(text).take(24))
+            faFinish("의뢰 지도 미인식 · 오버레이 치우고 재시도")
         }
     }
 
@@ -3918,7 +4264,7 @@ class OverlayService : Service() {
         ptTapHaveBefore = -1
         ptMissTaps = 0
         ptSetStatus(if (manual) "1회 테스트 시작 · 화면 확인" else "아르바이트 자동 시작 · 화면 확인")
-        ptFullProbe(gen, 0, PtState.START)
+        ptFullProbe(gen, OVERLAY_SETTLE_MS, PtState.START)
     }
 
     /** 즉시 중지: 진행 중인 바퀴를 끓고 시퀀스 잠금을 푼다. */
@@ -4758,7 +5104,12 @@ class OverlayService : Service() {
 
     private fun arStatusLine(message: String): String {
         val time = SimpleDateFormat("HH:mm", Locale.KOREA).format(Date(System.currentTimeMillis()))
-        val tickets = if (arTickets >= 0) arTickets.toString() else "?"
+        // v7.1: 화면에 보이는 "85/6" 처럼 분모까지 그대로 보여 준다 (없으면 예전처럼 숫자/물음표)
+        val tickets = when {
+            arTicketLabel.isNotEmpty() -> arTicketLabel
+            arTickets >= 0 -> arTickets.toString()
+            else -> "?"
+        }
         return "도전 " + arChallenges + " · 승리 " + arWins + " · 새로고침 " +
             (arFreeRefreshes + arPaidRefreshes) + " · 티켓 " + tickets + " · " + time + " " + message
     }
@@ -4827,8 +5178,9 @@ class OverlayService : Service() {
         arPaidRefreshes = 0
         arFreeRefreshes = 0
         arTickets = -1
+        arTicketLabel = ""
         arSetStatus(if (manual) "1회 테스트 시작 · 아레나 확인" else "아레나 자동 시작 · 화면 확인")
-        arFullProbe(gen, 0, ArState.START)
+        arFullProbe(gen, OVERLAY_SETTLE_MS, ArState.START)
     }
 
     /** 즉시 중지: 진행 중인 바퀴를 끓고 시퀀스 잠금을 푼다. */
@@ -5074,6 +5426,9 @@ class OverlayService : Service() {
         if (!arIsActive(gen)) return
         val tickets = ArenaBotEngine.parseTickets(arInfoTicketText)
         if (tickets != null) arTickets = tickets
+        // v7.1: 티켓 표시는 "85/6" 처럼 분모까지 (· 분모 1..9 검증은 ArenaBotEngine.parseTicketsPair)
+        val ticketLabel = ArenaBotEngine.formatTickets(arInfoTicketText)
+        if (ticketLabel != null) arTicketLabel = ticketLabel
         val myPower = CrumbsBotEngine.parsePower(arInfoMyText)
         val enemyPower = CrumbsBotEngine.parsePower(arInfoOppText)
         val color = ArenaBotEngine.opponentColor(arInfoRed, arInfoWhite)
@@ -5329,25 +5684,39 @@ class OverlayService : Service() {
         vdOcrBox(gen, delayMs, box[0], box[1], box[2], box[3], scale, done)
     }
 
-    /** 쿠키 이름 배너만 OCR (순위 찾기용) */
+    /** 쿠키 이름 배너만 OCR (순위 찾기용) — v7.1: 못 읽으면 상세 패널 전체로 폴백 */
     private fun vdNameProbe(gen: Int, delayMs: Long, done: (String) -> Unit) {
         if (!vdIsActive(gen)) return
         val box = vdNameBoxPx()
         vdReadBox(gen, delayMs, box, 2) { text ->
-            if (vdIsActive(gen)) done(CookieRankEngine.cleanRawName(text))
+            if (!vdIsActive(gen)) return@vdReadBox
+            val name = CookieRankEngine.cleanRawName(text)
+            if (name.length >= 2) {
+                done(name)
+            } else {
+                Log.w(TAG, "vd name miss: '" + text.replace("\n", " ") + "' → full panel fallback")
+                vdFullDetailProbe(gen, 60) { fname, _, _ -> if (vdIsActive(gen)) done(fname) }
+            }
         }
     }
 
-    /** Level 행만 OCR → 현재 레벨 (못 읽으면 -1) */
+    /** Level 행만 OCR → 현재 레벨 (못 읽으면 -1) — v7.1: 못 읽으면 상세 패널 전체로 폴백 */
     private fun vdLevelProbe(gen: Int, delayMs: Long, done: (Int) -> Unit) {
         if (!vdIsActive(gen)) return
         val box = vdLevelBoxPx()
         vdReadBox(gen, delayMs, box, 3) { text ->
-            if (vdIsActive(gen)) done(CookieRankEngine.parseLevel(text) ?: -1)
+            if (!vdIsActive(gen)) return@vdReadBox
+            val lvl = CookieRankEngine.parseLevel(text)
+            if (lvl != null) {
+                done(lvl)
+            } else {
+                Log.w(TAG, "vd level miss: '" + text.replace("\n", " ") + "' → full panel fallback")
+                vdFullDetailProbe(gen, 60) { _, flvl, _ -> if (vdIsActive(gen)) done(if (flvl in 1..CookieRankEngine.MAX_LEVEL) flvl else -1) }
+            }
         }
     }
 
-    /** Level 행 + 공격력 행 OCR → (레벨, 공격력) */
+    /** Level 행 + 공격력 행 OCR → (레벨, 공격력) — v7.1: Level 못 읽으면 상세 패널 전체로 폴백 */
     private fun vdAtkLevelProbe(gen: Int, delayMs: Long, done: (Int, Double?) -> Unit) {
         if (!vdIsActive(gen)) return
         val lbox = vdLevelBoxPx()
@@ -5356,12 +5725,21 @@ class OverlayService : Service() {
             val lvl = CookieRankEngine.parseLevel(ltext) ?: -1
             val abox = vdAtkBoxPx()
             vdReadBox(gen, 60, abox, 3) { atext ->
-                if (vdIsActive(gen)) done(lvl, CookieRankEngine.parseAttack(atext))
+                if (!vdIsActive(gen)) return@vdReadBox
+                val atk = CookieRankEngine.parseAttack(atext)
+                if (lvl in 1..CookieRankEngine.MAX_LEVEL) {
+                    done(lvl, atk)
+                } else {
+                    Log.w(TAG, "vd level miss (atk probe): '" + ltext.replace("\n", " ") + "' → full panel fallback")
+                    vdFullDetailProbe(gen, 60) { _, flvl, fatk ->
+                        if (vdIsActive(gen)) done(if (flvl in 1..CookieRankEngine.MAX_LEVEL) flvl else -1, atk ?: fatk)
+                    }
+                }
             }
         }
     }
 
-    /** 쿠키 상세 화면: 이름 + 레벨 + 공격력 OCR (백업·복구용) */
+    /** 쿠키 상세 화면: 이름 + 레벨 + 공격력 OCR (백업·복구용) — v7.1: 하나라도 못 읽으면 전체 패널로 폴백 */
     private fun vdDetailProbe(gen: Int, delayMs: Long, done: (String, Int, Double?) -> Unit) {
         if (!vdIsActive(gen)) return
         val nbox = vdNameBoxPx()
@@ -5374,9 +5752,40 @@ class OverlayService : Service() {
                 val lvl = CookieRankEngine.parseLevel(ltext) ?: -1
                 val abox = vdAtkBoxPx()
                 vdReadBox(gen, 50, abox, 3) { atext ->
-                    if (vdIsActive(gen)) done(name, lvl, CookieRankEngine.parseAttack(atext))
+                    if (!vdIsActive(gen)) return@vdReadBox
+                    val atk = CookieRankEngine.parseAttack(atext)
+                    if (name.length >= 2 && lvl in 1..CookieRankEngine.MAX_LEVEL && atk != null) {
+                        done(name, lvl, atk)
+                    } else {
+                        Log.w(
+                            TAG,
+                            "vd detail miss: name='" + ntext.replace("\n", " ") +
+                                "' lvl='" + ltext.replace("\n", " ") +
+                                "' atk='" + atext.replace("\n", " ") + "' → full panel fallback"
+                        )
+                        vdFullDetailProbe(gen, 60) { fname, flvl, fatk ->
+                            if (!vdIsActive(gen)) return@vdFullDetailProbe
+                            val finalName = if (name.length >= 2) name else fname
+                            val finalLvl = if (lvl in 1..CookieRankEngine.MAX_LEVEL) lvl else flvl
+                            done(finalName, finalLvl, atk ?: fatk)
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    /** v7.1: 쿠키 상세 패널 전체(이름 배너 + Level + 공격력 줄)를 한 번에 OCR 하는 폴백 */
+    private fun vdFullDetailProbe(gen: Int, delayMs: Long, done: (String, Int, Double?) -> Unit) {
+        if (!vdIsActive(gen)) return
+        val box = vdBoxTop(VD_FULL_X0, VD_FULL_Y0, VD_FULL_X1, VD_FULL_Y1)
+        vdReadBox(gen, delayMs, box, 1) { text ->
+            if (!vdIsActive(gen)) return@vdReadBox
+            val name = CookieRankEngine.pickCookieName(text)
+            val lvl = CookieRankEngine.parseLevel(text) ?: -1
+            val atk = CookieRankEngine.parseAttack(text)
+            Log.i(TAG, "vd full panel OCR: name='" + name + "' lvl=" + lvl + " atk=" + atk + " raw=" + text.replace("\n", "|").take(160))
+            done(name, lvl, atk)
         }
     }
 
@@ -5440,7 +5849,7 @@ class OverlayService : Service() {
                 vdBackupMap = LinkedHashMap()
                 vdBackupCount = 0
                 vdSetStatus("① 레벨 백업 시작 · 쿠키 상세 화면 확인")
-                vdBackupProbe(gen, 0)
+                vdBackupProbe(gen, OVERLAY_SETTLE_MS)
             }
             VdJob.APPLY -> {
                 vdSetStatus("② 1~40위 세팅 시작")
@@ -5459,7 +5868,7 @@ class OverlayService : Service() {
                 vdBackupMap = LinkedHashMap()
                 vdBackupCount = 0
                 vdSetStatus("④ 풀코스 시작 · ① 레벨 백업")
-                vdBackupProbe(gen, 0)
+                vdBackupProbe(gen, OVERLAY_SETTLE_MS)
             }
             else -> {
                 AutoMoveAccessibilityService.endSequence()
@@ -5541,6 +5950,7 @@ class OverlayService : Service() {
                 "v6 backup probe: name=" + name + " rank=" + (matched?.rank ?: 0) + " level=" + level + " atk=" + atk
             )
             if (key.length < 2 || level !in 1..CookieRankEngine.MAX_LEVEL) {
+                Log.w(TAG, "vd backup fail name='" + name + "' lvl=" + level + " atk=" + atk + " key='" + key + "'")
                 if (vdRetries < VD_OCR_RETRIES) {
                     vdRetries++
                     vdBackupProbe(gen, 600)
@@ -5593,7 +6003,7 @@ class OverlayService : Service() {
         vdVisitedNames.clear()
         vdRetries = 0
         vdSetStatus("② 1~40위 세팅 시작 · 1위 쿠키 찾기")
-        vdApplyFind(gen, 0)
+        vdApplyFind(gen, OVERLAY_SETTLE_MS)
     }
 
     private fun vdApplyFind(gen: Int, delayMs: Long) {
@@ -5987,7 +6397,7 @@ class OverlayService : Service() {
         vdRestoreChanged = 0
         vdRetries = 0
         vdSetStatus("⑤ 원래 레벨 복구 시작 · 백업 " + vdBackupCount + "명")
-        vdRestoreProbe(gen, 0)
+        vdRestoreProbe(gen, OVERLAY_SETTLE_MS)
     }
 
     private fun vdRestoreProbe(gen: Int, delayMs: Long) {
@@ -6075,7 +6485,7 @@ class OverlayService : Service() {
         vdChallengeTapped = false
         vdDungeonRetries = 0
         vdSetStatus("③ 크럼블 던전 자동 시작 · 화면 확인")
-        vdDungeonProbe(gen, 0)
+        vdDungeonProbe(gen, OVERLAY_SETTLE_MS)
     }
 
     private fun vdDungeonProbe(gen: Int, delayMs: Long) {

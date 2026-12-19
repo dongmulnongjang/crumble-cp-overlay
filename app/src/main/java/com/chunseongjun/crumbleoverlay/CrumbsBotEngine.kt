@@ -80,9 +80,20 @@ object CrumbsBotEngine {
         if (up.contains("WIN") || up.contains("LOSE") || flat.contains("화면을탭하세요") ||
             flat.contains("패배")
         ) return Screen.BATTLE_RESULT
+        // 의뢰 지도 (v7.1 · 실기기 확인 반영)
+        //   실제 폰 스크린샷에서는 맨 위 "부스러기 쟁탈전" 이 굵은 장식 글씨라 OCR 이 이 줄을 놓치거나
+        //   잘못 읽을 때가 있다. 그래서 지도에만 있는 글자(하단 HUD "내 점령 포탈 · 정찰 현황 · 갱신 가능",
+        //   아래 버튼 줄 "사무실 · 교환소 · 랜드마크 · 의뢰 지도", 지도 배지 "정찰 완료 · 공격 가능")로도
+        //   의뢰 지도임을 알아본다. (다른 화면 표식은 위에서 모두 먼저 걸러진 뒤에 온다)
+        val mapHud = flat.contains("내점령") || flat.contains("정찰현황") || flat.contains("랜드마크") ||
+            flat.contains("사무실") || flat.contains("교환소") || flat.contains("갱신가능") ||
+            flat.contains("정찰완료") || flat.contains("공격가능")
         if (flat.contains("부스러기") && (flat.contains("의뢰지도") || flat.contains("쟁탈전"))) {
             return Screen.MAP
         }
+        if (flat.contains("쟁탈전") && mapHud) return Screen.MAP
+        if (flat.contains("의뢰지도") && mapHud) return Screen.MAP
+        if (flat.contains("내점령포탈") && flat.contains("정찰현황")) return Screen.MAP
         return Screen.OTHER
     }
 

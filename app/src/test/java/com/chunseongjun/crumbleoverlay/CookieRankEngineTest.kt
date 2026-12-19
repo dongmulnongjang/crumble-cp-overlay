@@ -92,7 +92,22 @@ fun main() {
     t("parseLevel: 'Level 120/140' → 120", E.parseLevel("Level 120/140") == 120)
     t("parseLevel: '1/140' → 1 (Level 글자 놓침)", E.parseLevel("1/140") == 1)
     t("parseLevel: '레벨 22' → 22", E.parseLevel("레벨 22") == 22)
-    t("parseLevel: 관계없는 글자 → null", E.parseLevel("MAX") == null && E.parseLevel("") == null)
+    // v7.1: 추가 표기 — Lv. / Lv / Level / 레벨
+    t("parseLevel v7.1: 'Lv.140' → 140", E.parseLevel("Lv.140") == 140)
+    t("parseLevel v7.1: 'Lv 140/140' → 140", E.parseLevel("Lv 140/140") == 140)
+    t("parseLevel v7.1: 'Lv. 1 /140' → 1", E.parseLevel("Lv. 1 /140") == 1)
+    t("parseLevel v7.1: 'Level 140/140' → 140", E.parseLevel("Level 140/140") == 140)
+    t("parseLevel v7.1: '레벨 140' → 140", E.parseLevel("레벨 140") == 140)
+    t("parseLevel v7.1: 'Lv.140/140 (Lv 아이콘 글자)' → 140", E.parseLevel("Lv.140/140\nLv") == 140)
+    t("parseLevel v7.1: 관계없는 글자 → null", E.parseLevel("MAX") == null && E.parseLevel("") == null)
+    // v7.1: 상세 패널 전체 OCR 폴백에서 이름 고르기
+    t("pickCookieName v7.1: 배너 글자에서 공식 이름 찾기",
+        E.pickCookieName("SSR 빛속성 지원\n바삭튼튼 소아과 의사 우유맛 쿠키\nLevel 140/140") == "바삭튼튼 소아과 의사 우유맛 쿠키")
+    t("pickCookieName v7.1: OCR 이 한 글자 틀려도 공식 이름으로 맞춤",
+        E.matchCookie(E.pickCookieName("SSR 빛속성 지원\n바삭튼튼 소아과 외사 우유맛 쿠키\nLevel 140/140"))?.rank == 1)
+    t("pickCookieName v7.1: 모르는 이름도 '쿠키' 줄을 골라 돌려줌",
+        E.pickCookieName("Level 140/140\n아주 새로운 쿠키\n공격력") == "아주 새로운 쿠키")
+    t("pickCookieName v7.1: 이름 줄이 없으면 빈 글자", E.pickCookieName("Level 140/140\n87.82G") == "")
     t("parseAttack: '30.27M' → 30,270,000", near(E.parseAttack("30.27M"), 30_270_000.0))
     t("parseAttack: '15.33M' → 15,330,000", near(E.parseAttack("15.33M"), 15_330_000.0))
     t("parseAttack: '87.82G' → 87,820,000,000 (G=10^9)", near(E.parseAttack("87.82G"), 87_820_000_000.0))
