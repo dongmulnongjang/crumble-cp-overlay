@@ -4511,8 +4511,8 @@ class OverlayService : Service() {
             }
             val w = screenW
             val c = AutoMoveAccessibilityService.ptTilePoint(col, row, screenW.toFloat(), screenH.toFloat())
-            val tileHalf = if (ScreenProfile.isTablet(Prefs.deviceProfile(prefs), screenW.toFloat(), screenH.toFloat()))
-                TabletGeometry.PT_TILE_HALF else PT_TILE_HALF
+            val tileHalf: Float = if (ScreenProfile.isTablet(Prefs.deviceProfile(prefs), screenW.toFloat(), screenH.toFloat()))
+                TabletGeometry.PT_TILE_HALF else PT_TILE_HALF.toFloat()
             val half = (tileHalf * w).toInt()
             worker.post {
                 var out: Bitmap? = null
