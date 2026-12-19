@@ -666,6 +666,9 @@ class OverlayService : Service() {
             refreshOverlay()
         } else if (key == Prefs.KEY_COOKIE_RANK_STATUS || key == Prefs.KEY_COOKIE_RANK_BACKUP) {
             refreshOverlay()
+        } else if (key == Prefs.KEY_DEVICE_PROFILE) {
+            applyDeviceProfile()
+            refreshOverlay()
         }
     }
 
@@ -1065,6 +1068,7 @@ class OverlayService : Service() {
         screenW = size.x
         screenH = size.y
         screenDpi = resources.displayMetrics.densityDpi
+        applyDeviceProfile()
 
         val reader = ImageReader.newInstance(screenW, screenH, PixelFormat.RGBA_8888, 2)
         imageReader = reader
@@ -1281,6 +1285,53 @@ class OverlayService : Service() {
             point
         }
     }
+
+    // ---------------------------------------------------------------------
+    // v7: 기기 화면 비율 프로필 (폰 9:19.3 / 갤탭 S7 FE 10:16)
+    //  - 화면 크기와 설정(KEY_DEVICE_PROFILE)으로 폰/태블릿을 정해 접근성 서비스에도 알려 준다.
+    //  - 태블릿이면 실측 스크린샷이 있는 박스만 TabletGeometry 의 정확한 비율을 쓰고,
+    //    나머지(더전 HUD 등)는 폰 비율 그대로다.
+    // ---------------------------------------------------------------------
+
+    /** 지금 화면과 설정 기준으로 태블릿(10:16) 프로필을 쓰는가? */
+    private fun tabletProfileNow(): Boolean =
+        ScreenProfile.isTablet(Prefs.deviceProfile(prefs), screenW.toFloat(), screenH.toFloat())
+
+    /** 화면 크기와 설정이 정해지면 접근성 서비스에도 같은 프로필을 알려 준다. */
+    private fun applyDeviceProfile() {
+        if (screenW <= 0 || screenH <= 0) return
+        val p = ScreenProfile.resolve(Prefs.deviceProfile(prefs), screenW.toFloat(), screenH.toFloat())
+        AutoMoveAccessibilityService.setActiveProfile(p)
+        Log.i(TAG, "device profile: " + p.id + " (" + screenW + "x" + screenH + ")")
+    }
+
+    /** ScreenProfile.kt 의 실측 태블릿 박스 FloatArray(x0,y0,x1,y1) → IntArray */
+    private fun tabBox(b: FloatArray): IntArray =
+        intArrayOf(b[0].toInt(), b[1].toInt(), b[2].toInt(), b[3].toInt())
+
+    /** 지도 왼쪽 아래 묶음(타이머·↺·Auto·점령/정찰) OCR 박스 — 태블릿 실측(1425..1780px) 지원 */
+    private fun mapUtilBox(w: Int, h: Int): IntArray =
+        if (ScreenProfile.isTablet(Prefs.deviceProfile(prefs), w.toFloat(), h.toFloat()))
+            tabBox(TabletGeometry.crumbsMapUtilBox(w.toFloat(), h.toFloat()))
+        else intArrayOf(
+            (FA_MAPUTIL_X0 * w).toInt(), (h - FA_MAPUTIL_FROM_BOTTOM_TOP * w).toInt(),
+            (FA_MAPUTIL_X1 * w).toInt(), (h - FA_MAPUTIL_FROM_BOTTOM_BOTTOM * w).toInt()
+        )
+
+    /** 쿠키 상세 이름 OCR 박스 — 태블릿 실측(404..998 × 1020..1068px) 지원 */
+    private fun vdNameBoxPx(): IntArray =
+        if (tabletProfileNow()) tabBox(TabletGeometry.vdNameBox(screenW.toFloat()))
+        else vdBoxTop(VD_NAME_X0, VD_NAME_Y0, VD_NAME_X1, VD_NAME_Y1)
+
+    /** 쿠키 상세 Level OCR 박스 — 태블릿 실측(675..1076 × 1318..1410px) 지원 */
+    private fun vdLevelBoxPx(): IntArray =
+        if (tabletProfileNow()) tabBox(TabletGeometry.vdLevelBox(screenW.toFloat()))
+        else vdBoxTop(VD_LEVEL_X0, VD_LEVEL_Y0, VD_LEVEL_X1, VD_LEVEL_Y1)
+
+    /** 쿠키 상세 공격력 OCR 박스 — 태블릿 실측(275..448 × 1469..1523px) 지원 */
+    private fun vdAtkBoxPx(): IntArray =
+        if (tabletProfileNow()) tabBox(TabletGeometry.vdAtkBox(screenW.toFloat()))
+        else vdBoxTop(VD_ATK_X0, VD_ATK_Y0, VD_ATK_X1, VD_ATK_Y1)
 
     // ---------------------------------------------------------------------
     // 캡처 -> 자르기 -> OCR
@@ -1763,10 +1814,14 @@ class OverlayService : Service() {
         refreshOverlay()
 
         // 1) 화면 맨 위가 "부스러기 쟁탈전 / 의뢰 지도" 인지 확인 (의뢰 지도 화면에서만 동작)
-        val gx0 = (CRUMBS_GUARD_X0 * w).toInt()
-        val gy0 = (CRUMBS_GUARD_Y0 * w).toInt()
-        val gx1 = (CRUMBS_GUARD_X1 * w).toInt()
-        val gy1 = (CRUMBS_GUARD_Y1 * w).toInt()
+        var gx0 = (CRUMBS_GUARD_X0 * w).toInt()
+        var gy0 = (CRUMBS_GUARD_Y0 * w).toInt()
+        var gx1 = (CRUMBS_GUARD_X1 * w).toInt()
+        var gy1 = (CRUMBS_GUARD_Y1 * w).toInt()
+        if (ScreenProfile.isTablet(Prefs.deviceProfile(prefs), w.toFloat(), h.toFloat())) {
+            val gb = tabBox(TabletGeometry.crumbsGuardBox(w.toFloat()))
+            gx0 = gb[0]; gy0 = gb[1]; gx1 = gb[2]; gy1 = gb[3]
+        }
         captureBandNow(gx0, gy0, gx1, gy1) { bmp -> onCrumbsGuardCaptured(bmp, gen) }
     }
 
@@ -2644,11 +2699,8 @@ class OverlayService : Service() {
             faFinish("화면 크기 없음")
             return
         }
-        val x0 = (FA_MAPUTIL_X0 * w).toInt()
-        val x1 = (FA_MAPUTIL_X1 * w).toInt()
-        val y0 = (h - FA_MAPUTIL_FROM_BOTTOM_TOP * w).toInt()
-        val y1 = (h - FA_MAPUTIL_FROM_BOTTOM_BOTTOM * w).toInt()
-        faProbeRegion(gen, delayMs, x0, y0, x1, y1, 2) { text ->
+        val mub = mapUtilBox(w, h)
+        faProbeRegion(gen, delayMs, mub[0], mub[1], mub[2], mub[3], 2) { text ->
             if (!faIsActive(gen)) return@faProbeRegion
             faOnMapUtil(gen, text)
         }
@@ -4045,11 +4097,8 @@ class OverlayService : Service() {
         }
         val w = screenW
         val h = screenH
-        val x0 = (FA_MAPUTIL_X0 * w).toInt()
-        val x1 = (FA_MAPUTIL_X1 * w).toInt()
-        val y0 = (h - FA_MAPUTIL_FROM_BOTTOM_TOP * w).toInt()
-        val y1 = (h - FA_MAPUTIL_FROM_BOTTOM_BOTTOM * w).toInt()
-        ptProbeRegion(gen, 0, x0, y0, x1, y1, 2) { text ->
+        val mub = mapUtilBox(w, h)
+        ptProbeRegion(gen, 0, mub[0], mub[1], mub[2], mub[3], 2) { text ->
             if (!ptIsActive(gen)) return@ptProbeRegion
             val scout = CrumbsBotEngine.parseScoutCount(text)
             if (scout != null && scout < CRUMBS_MAX_SLOTS) {
@@ -4462,7 +4511,9 @@ class OverlayService : Service() {
             }
             val w = screenW
             val c = AutoMoveAccessibilityService.ptTilePoint(col, row, screenW.toFloat(), screenH.toFloat())
-            val half = (PT_TILE_HALF * w).toInt()
+            val tileHalf = if (ScreenProfile.isTablet(Prefs.deviceProfile(prefs), screenW.toFloat(), screenH.toFloat()))
+                TabletGeometry.PT_TILE_HALF else PT_TILE_HALF
+            val half = (tileHalf * w).toInt()
             worker.post {
                 var out: Bitmap? = null
                 val img = grabLatestImage()
@@ -4950,10 +5001,15 @@ class OverlayService : Service() {
                 return@postDelayed
             }
             worker.post {
-                val oppRect = intArrayOf((AR_OPP_X0 * w).toInt(), (AR_OPP_Y0 * w).toInt(), (AR_OPP_X1 * w).toInt(), (AR_OPP_Y1 * w).toInt())
-                val myRect = intArrayOf((AR_MY_X0 * w).toInt(), (AR_MY_Y0 * w).toInt(), (AR_MY_X1 * w).toInt(), (AR_MY_Y1 * w).toInt())
-                val tkRect = intArrayOf((AR_TICKET_X0 * w).toInt(), (AR_TICKET_Y0 * w).toInt(), (AR_TICKET_X1 * w).toInt(), (AR_TICKET_Y1 * w).toInt())
-                val btRect = intArrayOf((AR_RBTN_X0 * w).toInt(), (AR_RBTN_Y0 * w).toInt(), (AR_RBTN_X1 * w).toInt(), (AR_RBTN_Y1 * w).toInt())
+                val arTab = ScreenProfile.isTablet(Prefs.deviceProfile(prefs), w.toFloat(), h.toFloat())
+                val oppRect = if (arTab) tabBox(TabletGeometry.arOppBox(w.toFloat()))
+                    else intArrayOf((AR_OPP_X0 * w).toInt(), (AR_OPP_Y0 * w).toInt(), (AR_OPP_X1 * w).toInt(), (AR_OPP_Y1 * w).toInt())
+                val myRect = if (arTab) tabBox(TabletGeometry.arMyBox(w.toFloat()))
+                    else intArrayOf((AR_MY_X0 * w).toInt(), (AR_MY_Y0 * w).toInt(), (AR_MY_X1 * w).toInt(), (AR_MY_Y1 * w).toInt())
+                val tkRect = if (arTab) tabBox(TabletGeometry.arTicketBox(w.toFloat()))
+                    else intArrayOf((AR_TICKET_X0 * w).toInt(), (AR_TICKET_Y0 * w).toInt(), (AR_TICKET_X1 * w).toInt(), (AR_TICKET_Y1 * w).toInt())
+                val btRect = if (arTab) tabBox(TabletGeometry.arRbtnBox(w.toFloat()))
+                    else intArrayOf((AR_RBTN_X0 * w).toInt(), (AR_RBTN_Y0 * w).toInt(), (AR_RBTN_X1 * w).toInt(), (AR_RBTN_Y1 * w).toInt())
                 var oppBmp: Bitmap? = null
                 var myBmp: Bitmap? = null
                 var tkBmp: Bitmap? = null
@@ -5276,7 +5332,7 @@ class OverlayService : Service() {
     /** 쿠키 이름 배너만 OCR (순위 찾기용) */
     private fun vdNameProbe(gen: Int, delayMs: Long, done: (String) -> Unit) {
         if (!vdIsActive(gen)) return
-        val box = vdBoxTop(VD_NAME_X0, VD_NAME_Y0, VD_NAME_X1, VD_NAME_Y1)
+        val box = vdNameBoxPx()
         vdReadBox(gen, delayMs, box, 2) { text ->
             if (vdIsActive(gen)) done(CookieRankEngine.cleanRawName(text))
         }
@@ -5285,7 +5341,7 @@ class OverlayService : Service() {
     /** Level 행만 OCR → 현재 레벨 (못 읽으면 -1) */
     private fun vdLevelProbe(gen: Int, delayMs: Long, done: (Int) -> Unit) {
         if (!vdIsActive(gen)) return
-        val box = vdBoxTop(VD_LEVEL_X0, VD_LEVEL_Y0, VD_LEVEL_X1, VD_LEVEL_Y1)
+        val box = vdLevelBoxPx()
         vdReadBox(gen, delayMs, box, 3) { text ->
             if (vdIsActive(gen)) done(CookieRankEngine.parseLevel(text) ?: -1)
         }
@@ -5294,11 +5350,11 @@ class OverlayService : Service() {
     /** Level 행 + 공격력 행 OCR → (레벨, 공격력) */
     private fun vdAtkLevelProbe(gen: Int, delayMs: Long, done: (Int, Double?) -> Unit) {
         if (!vdIsActive(gen)) return
-        val lbox = vdBoxTop(VD_LEVEL_X0, VD_LEVEL_Y0, VD_LEVEL_X1, VD_LEVEL_Y1)
+        val lbox = vdLevelBoxPx()
         vdReadBox(gen, delayMs, lbox, 3) { ltext ->
             if (!vdIsActive(gen)) return@vdReadBox
             val lvl = CookieRankEngine.parseLevel(ltext) ?: -1
-            val abox = vdBoxTop(VD_ATK_X0, VD_ATK_Y0, VD_ATK_X1, VD_ATK_Y1)
+            val abox = vdAtkBoxPx()
             vdReadBox(gen, 60, abox, 3) { atext ->
                 if (vdIsActive(gen)) done(lvl, CookieRankEngine.parseAttack(atext))
             }
@@ -5308,15 +5364,15 @@ class OverlayService : Service() {
     /** 쿠키 상세 화면: 이름 + 레벨 + 공격력 OCR (백업·복구용) */
     private fun vdDetailProbe(gen: Int, delayMs: Long, done: (String, Int, Double?) -> Unit) {
         if (!vdIsActive(gen)) return
-        val nbox = vdBoxTop(VD_NAME_X0, VD_NAME_Y0, VD_NAME_X1, VD_NAME_Y1)
+        val nbox = vdNameBoxPx()
         vdReadBox(gen, delayMs, nbox, 2) { ntext ->
             if (!vdIsActive(gen)) return@vdReadBox
             val name = CookieRankEngine.cleanRawName(ntext)
-            val lbox = vdBoxTop(VD_LEVEL_X0, VD_LEVEL_Y0, VD_LEVEL_X1, VD_LEVEL_Y1)
+            val lbox = vdLevelBoxPx()
             vdReadBox(gen, 50, lbox, 3) { ltext ->
                 if (!vdIsActive(gen)) return@vdReadBox
                 val lvl = CookieRankEngine.parseLevel(ltext) ?: -1
-                val abox = vdBoxTop(VD_ATK_X0, VD_ATK_Y0, VD_ATK_X1, VD_ATK_Y1)
+                val abox = vdAtkBoxPx()
                 vdReadBox(gen, 50, abox, 3) { atext ->
                     if (vdIsActive(gen)) done(name, lvl, CookieRankEngine.parseAttack(atext))
                 }

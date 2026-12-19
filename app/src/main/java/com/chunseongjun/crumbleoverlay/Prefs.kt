@@ -74,6 +74,9 @@ object Prefs {
     const val KEY_CRUMBLE_DUNGEON_AUTO = "crumble_dungeon_auto_enabled" // 던전 열쇠 0/5까지 자동 (기본 false)
     const val DEFAULT_COOKIE_RANK_STATUS = "대기 중"
 
+    // ---- 기기 화면 비율 프로필 (v7 · 기본 auto) ----
+    const val KEY_DEVICE_PROFILE = "device_profile" // "auto" | "phone" | "tablet_10_16"
+
     const val DEFAULT_BOSS_MOVE_MS = 2000L
     const val MIN_BOSS_MOVE_MS = 500L
     const val MAX_BOSS_MOVE_MS = 4000L
@@ -351,5 +354,17 @@ object Prefs {
 
     fun setCookieRankStatus(p: SharedPreferences, text: String) {
         p.edit().putString(KEY_COOKIE_RANK_STATUS, text).apply()
+    }
+
+    // ---------------------------------------------------------------------
+    // 기기 화면 비율 프로필 (v7)
+    // ---------------------------------------------------------------------
+
+    /** 기기 프로필 선택값: "auto"(기본) | "phone" | "tablet_10_16" */
+    fun deviceProfile(p: SharedPreferences): String =
+        ScreenProfile.normalizeSelection(p.getString(KEY_DEVICE_PROFILE, ScreenProfile.SELECT_AUTO))
+
+    fun setDeviceProfile(p: SharedPreferences, value: String) {
+        p.edit().putString(KEY_DEVICE_PROFILE, ScreenProfile.normalizeSelection(value)).apply()
     }
 }

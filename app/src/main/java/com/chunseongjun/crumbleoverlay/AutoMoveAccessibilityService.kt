@@ -235,6 +235,28 @@ class AutoMoveAccessibilityService : AccessibilityService() {
         // 시퀀스가 겹치거나 연달아 실행되지 않도록 막는 깃발
         private val isSequenceRunning = AtomicBoolean(false)
 
+        // -----------------------------------------------------------------
+        // v7: 기기 화면 비율 프로필 (폰 9:19.3 / 갤탭 S7 FE 10:16)
+        //  - 기본값 PHONE 이면 아래 좌표 함수들은 v1~v6 와 100% 같은 값을 돌려준다.
+        //  - TABLET_10_16 이면 ScreenProfile.kt 의 실측 태블릿 좌표를 쓰고,
+        //    태블릿 실측이 없는 화면은 폰 비율 그대로(비율 추정) 계산한다.
+        //  - OverlayService 가 화면 크기·설정을 알고 setActiveProfile 로 맞춰 준다.
+        // -----------------------------------------------------------------
+        @Volatile
+        private var activeProfile: DeviceProfile = DeviceProfile.PHONE
+
+        /** 지금 쓸 기기 프로필을 정한다 (OverlayService 가 화면 크기와 설정으로 계산해 넘긴다). */
+        fun setActiveProfile(profile: DeviceProfile) {
+            activeProfile = profile
+        }
+
+        fun activeProfile(): DeviceProfile = activeProfile
+
+        private fun isTabletActive(): Boolean = activeProfile == DeviceProfile.TABLET_10_16
+
+        /** ScreenProfile 의 순수 TapXY → Android Point */
+        private fun tapToPoint(t: TapXY): Point = Point(t.x.toInt(), t.y.toInt())
+
         /** 접근성 서비스가 켜져서 실제로 제스처를 실행할 수 있는 상태인가? */
         fun isRunning(): Boolean = instance != null
 
@@ -313,13 +335,16 @@ class AutoMoveAccessibilityService : AccessibilityService() {
             Point((xFrac * w).toInt(), (h - fromBottom * w).toInt())
 
         fun cookieNextPoint(w: Float, h: Float): Point =
-            cdTopPoint(CD_COOKIE_NEXT_X, CD_COOKIE_NEXT_Y, w, h)
+            if (isTabletActive()) tapToPoint(TabletGeometry.cookieNext(w))
+            else cdTopPoint(CD_COOKIE_NEXT_X, CD_COOKIE_NEXT_Y, w, h)
 
         fun cookiePrevPoint(w: Float, h: Float): Point =
-            cdTopPoint(CD_COOKIE_PREV_X, CD_COOKIE_PREV_Y, w, h)
+            if (isTabletActive()) tapToPoint(TabletGeometry.cookiePrev(w))
+            else cdTopPoint(CD_COOKIE_PREV_X, CD_COOKIE_PREV_Y, w, h)
 
         fun cookieLvResetPoint(w: Float, h: Float): Point =
-            cdTopPoint(CD_LV_RESET_X, CD_LV_RESET_Y, w, h)
+            if (isTabletActive()) tapToPoint(TabletGeometry.cookieLvReset(w))
+            else cdTopPoint(CD_LV_RESET_X, CD_LV_RESET_Y, w, h)
 
         fun cookieResetConfirmPoint(w: Float, h: Float): Point =
             cdBottomPoint(CD_RESET_CONFIRM_X, CD_RESET_CONFIRM_FROM_BOTTOM, w, h)
@@ -378,6 +403,7 @@ class AutoMoveAccessibilityService : AccessibilityService() {
          * 아래쪽 패널에 붙어 있어 y = H - 0.2785W 로 계산한다.
          */
         fun crumbsSlotPoint(slot: Int, w: Float, h: Float): Point {
+            if (isTabletActive()) return tapToPoint(TabletGeometry.crumbsSlot(slot, w, h))
             val xs = floatArrayOf(CRUMBS_SLOT1_X, CRUMBS_SLOT2_X, CRUMBS_SLOT3_X, CRUMBS_SLOT4_X)
             val idx = slot.coerceIn(1, CRUMBS_SLOT_COUNT) - 1
             val x = xs[idx] * w
@@ -391,17 +417,20 @@ class AutoMoveAccessibilityService : AccessibilityService() {
 
         /** 보상 팝업(채굴 성공!)을 닫는 아래 가운데 주황 X 좌표. 프리셋 X 와 같은 버튼. */
         fun crumbsClosePoint(w: Float, h: Float): Point =
-            Point((SW_CLOSE_X * w).toInt(), (h - SW_CLOSE_FROM_BOTTOM * w).toInt())
+            if (isTabletActive()) tapToPoint(TabletGeometry.closeX(w, h))
+            else Point((SW_CLOSE_X * w).toInt(), (h - SW_CLOSE_FROM_BOTTOM * w).toInt())
 
         /** 아래에서부터 k*W 위치의 (x비율, 아래비율) 탭 좌표. (v4 풀자동 공용) */
         fun crumbsBottomPoint(xFrac: Float, fromBottom: Float, w: Float, h: Float): Point =
             Point((xFrac * w).toInt(), (h - fromBottom * w).toInt())
 
         fun crumbsRefreshPoint(w: Float, h: Float): Point =
-            crumbsBottomPoint(CRUMBS_REFRESH_X, CRUMBS_REFRESH_FROM_BOTTOM, w, h)
+            if (isTabletActive()) tapToPoint(TabletGeometry.crumbsRefresh(w, h))
+            else crumbsBottomPoint(CRUMBS_REFRESH_X, CRUMBS_REFRESH_FROM_BOTTOM, w, h)
 
         fun crumbsAutoPoint(w: Float, h: Float): Point =
-            crumbsBottomPoint(CRUMBS_AUTO_X, CRUMBS_AUTO_FROM_BOTTOM, w, h)
+            if (isTabletActive()) tapToPoint(TabletGeometry.crumbsAuto(w, h))
+            else crumbsBottomPoint(CRUMBS_AUTO_X, CRUMBS_AUTO_FROM_BOTTOM, w, h)
 
         fun prepHirePoint(w: Float, h: Float): Point =
             crumbsBottomPoint(PREP_HIRE_X, PREP_HIRE_FROM_BOTTOM, w, h)
@@ -446,7 +475,8 @@ class AutoMoveAccessibilityService : AccessibilityService() {
             crumbsBottomPoint(PT_PICK_COOKIE_X, PT_PICK_COOKIE_FROM_BOTTOM, w, h)
 
         fun ptFilterPoint(w: Float, h: Float): Point =
-            crumbsBottomPoint(PT_FILTER_X, PT_FILTER_FROM_BOTTOM, w, h)
+            if (isTabletActive()) tapToPoint(TabletGeometry.ptFilter(w, h))
+            else crumbsBottomPoint(PT_FILTER_X, PT_FILTER_FROM_BOTTOM, w, h)
 
         fun ptStartPoint(w: Float, h: Float): Point =
             crumbsBottomPoint(PT_START_X, PT_START_FROM_BOTTOM, w, h)
@@ -485,6 +515,7 @@ class AutoMoveAccessibilityService : AccessibilityService() {
 
         /** 쿠키 그리드 (col 0..4, row 0..4) 타일 중심. 위에서부터 W 비율. */
         fun ptTilePoint(col: Int, row: Int, w: Float, h: Float): Point {
+            if (isTabletActive()) return tapToPoint(TabletGeometry.ptTile(col, row, w))
             val c = col.coerceIn(0, 4)
             val r = row.coerceIn(0, 4)
             val x = (PT_GRID_COL1_X + c * PT_GRID_COL_STEP) * w
@@ -495,10 +526,12 @@ class AutoMoveAccessibilityService : AccessibilityService() {
         // ---- 아레나 자동 도전 (v5) 좌표 헬퍼 ----
 
         fun arenaChallengePoint(w: Float, h: Float): Point =
-            crumbsBottomPoint(ARENA_CHALLENGE_X, ARENA_CHALLENGE_FROM_BOTTOM, w, h)
+            if (isTabletActive()) tapToPoint(TabletGeometry.arenaChallenge(w, h))
+            else crumbsBottomPoint(ARENA_CHALLENGE_X, ARENA_CHALLENGE_FROM_BOTTOM, w, h)
 
         fun arenaRefreshPoint(w: Float, h: Float): Point =
-            crumbsBottomPoint(ARENA_REFRESH_X, ARENA_REFRESH_FROM_BOTTOM, w, h)
+            if (isTabletActive()) tapToPoint(TabletGeometry.arenaRefresh(w, h))
+            else crumbsBottomPoint(ARENA_REFRESH_X, ARENA_REFRESH_FROM_BOTTOM, w, h)
 
         fun arenaConfirmPoint(w: Float, h: Float): Point =
             crumbsBottomPoint(ARENA_CONFIRM_X, ARENA_CONFIRM_FROM_BOTTOM, w, h)
@@ -518,13 +551,17 @@ class AutoMoveAccessibilityService : AccessibilityService() {
             return Point(x.toInt(), y.toInt())
         }
 
-        /** 시퀀스 4단계 탭 좌표 (화면 픽셀). verify.py 가 같은 식으로 검증한다. */
-        fun presetSequencePoints(presetNumber: Int, w: Float, h: Float): List<Point> {
+        /**
+         * 시퀀스 4단계 탭 좌표 (화면 픽셀). verify.py 가 같은 식으로 검증한다.
+         * v7: 태블릿이면 ④ 주황 X 만 실측 좌표(ScreenProfile.kt)로 바꾼다 — ①②③ 은 폰 비율(비율 추정).
+         */
+        fun presetSequencePoints(presetNumber: Int, w: Float, h: Float, profile: DeviceProfile = activeProfile): List<Point> {
             val idx = presetNumber.coerceIn(Prefs.PRESET_MIN, Prefs.PRESET_MAX)
             val p1 = Point((SW_COOKIE_X * w).toInt(), (h - SW_COOKIE_FROM_BOTTOM * w).toInt())
             val p2 = Point((SW_PRESET_BTN_X * w).toInt(), (SW_PRESET_BTN_Y_FROM_TOP * w).toInt())
             val p3 = presetRowPoint(idx, w, h)
-            val p4 = Point((SW_CLOSE_X * w).toInt(), (h - SW_CLOSE_FROM_BOTTOM * w).toInt())
+            val p4 = if (profile == DeviceProfile.TABLET_10_16) tapToPoint(TabletGeometry.closeX(w, h))
+            else Point((SW_CLOSE_X * w).toInt(), (h - SW_CLOSE_FROM_BOTTOM * w).toInt())
             return listOf(p1, p2, p3, p4)
         }
     }
@@ -794,6 +831,8 @@ class AutoMoveAccessibilityService : AccessibilityService() {
             return false
         }
         val idx = presetNumber.coerceIn(Prefs.PRESET_MIN, Prefs.PRESET_MAX)
+        // v7: 화면 크기와 설정으로 프로필을 맞춘 뒤 시퀀스 좌표를 계산한다 (MainActivity 테스트 버튼 포함).
+        setActiveProfile(ScreenProfile.resolve(Prefs.deviceProfile(Prefs.get(this)), w, h))
         val pts = presetSequencePoints(idx, w, h)
         val p1 = pts[0]
         val p2 = pts[1]

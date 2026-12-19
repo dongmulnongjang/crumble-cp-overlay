@@ -98,4 +98,10 @@
     <string name="vd_overlay_stop">중지</string>
     <string name="vd_overlay_status_none">최근: 대기 중</string>
     <string name="vd_overlay_status_prefix">최근: </string>
+
+    <!-- 기기 화면 비율 프로필 (v7) -->
+    <string name="device_card_title">기기 화면 비율 (v7 · 폰 / 갤탭 S7 FE)</string>
+    <string name="device_profile_label">어떤 화면 비율로 좌표를 계산할까요? (기본: 자동 감지)</string>
+    <string name="device_profile_checking">지금 화면: 확인 중…</string>
+    <string name="device_card_help">기본값 \'자동 감지\'는 세로/가로 비율이 1.85보다 작으면(10:16 · 갤탭 S7 FE) 태블릿 프로필을, 아니면(9:19.3 폰) 폰 프로필을 써요. 폰 프로필은 v1~v6 좌표 그대로예요. 태블릿은 쿠키 상세·아레나·의뢰 지도·쿠키 목록을 실측 스크린샷으로 맞췄고, 초기화 팝업·롱프레스 스테퍼·크럼블 던전·골라보기 필터·전투 HUD 는 폰 비율을 그대로 쓰는 \'비율 추정\'이에요. 갤탭처럼 화면이 넓은 기기나 LD플레이어(1080×2316 설정 추천)에서 써요.</string>
 </resources>

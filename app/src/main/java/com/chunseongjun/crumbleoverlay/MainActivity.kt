@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Point
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -14,6 +15,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -104,6 +106,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnCrumbleFullCourse: Button
     private lateinit var btnCookieRestore: Button
     private lateinit var btnCookieStop: Button
+
+    // 기기 화면 비율 프로필 카드 (v7 · 폰 9:19.3 / 갤탭 S7 FE 10:16)
+    private lateinit var spDeviceProfile: Spinner
+    private lateinit var tvDeviceProfileInfo: TextView
+    private var updatingDeviceUi = false
 
     private val captureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -326,6 +333,10 @@ class MainActivity : AppCompatActivity() {
         btnCookieRestore = findViewById(R.id.btnCookieRestore)
         btnCookieStop = findViewById(R.id.btnCookieStop)
 
+        // 기기 화면 비율 프로필 카드 (v7)
+        spDeviceProfile = findViewById(R.id.spDeviceProfile)
+        tvDeviceProfileInfo = findViewById(R.id.tvDeviceProfileInfo)
+
         findViewById<Button>(R.id.btnPermission).setOnClickListener { openOverlaySettings() }
         findViewById<Button>(R.id.btnStart).setOnClickListener { onStartClicked() }
         findViewById<Button>(R.id.btnStop).setOnClickListener { stopOverlay() }
@@ -455,6 +466,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
         btnCookieStop.setOnClickListener { stopVd() }
+
+        // 기기 화면 비율 프로필 (v7): 자동 감지 (폰 / 갤탭 S7 FE) · 폰 · 태블릿
+        val profileAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            ScreenProfile.SELECTION_LABELS
+        )
+        profileAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spDeviceProfile.adapter = profileAdapter
+        spDeviceProfile.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (updatingDeviceUi) return
+                Prefs.setDeviceProfile(prefs, ScreenProfile.selectionAt(position))
+                updateUi()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {
+            }
+        }
 
         rgMode.setOnCheckedChangeListener(modeListener)
     }
@@ -1172,5 +1202,31 @@ class MainActivity : AppCompatActivity() {
         val backupCnt = Prefs.cookieRankBackupCount(prefs)
         tvCookieRankStatus.text = "최근 상태: " + Prefs.cookieRankStatus(prefs) +
             "\n백업된 쿠키: " + backupCnt + "명"
+
+        // ---- 기기 화면 비율 프로필 (v7) ----
+        updatingDeviceUi = true
+        val deviceIdx = ScreenProfile.selectionIndex(Prefs.deviceProfile(prefs))
+        if (spDeviceProfile.selectedItemPosition != deviceIdx) {
+            spDeviceProfile.setSelection(deviceIdx)
+        }
+        updatingDeviceUi = false
+        val screen = currentScreenSize()
+        tvDeviceProfileInfo.text = ScreenProfile.describe(
+            Prefs.deviceProfile(prefs), screen.x.toFloat(), screen.y.toFloat()
+        )
+    }
+
+    /** 지금 앱 창이 올라가 있는 화면 크기 (세로 모드면 세로×가로) */
+    private fun currentScreenSize(): Point {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.currentWindowMetrics.bounds
+            Point(bounds.width(), bounds.height())
+        } else {
+            val point = Point()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealSize(point)
+            point
+        }
     }
 }
