@@ -361,8 +361,7 @@ class MainActivity : AppCompatActivity() {
             val del = Button(this)
             del.text = "삭제"
             del.textSize = 13f
-            del.insetLeft = 0
-            del.insetRight = 0
+            del.minWidth = 0
             del.setPadding(0, 0, 0, 0)
             del.setOnClickListener { removeBossRule(i) }
             row.addView(del, LinearLayout.LayoutParams(dp(68), dp(44)))
