@@ -71,6 +71,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnCrumbsTest: Button
     private var updatingCrumbsUi = false
 
+    // 부스러기 쟁탈전 밤새 풀자동 (v4) 카드
+    private lateinit var switchCrumbsFullAuto: SwitchCompat
+    private lateinit var spCrumbsStrongHours: Spinner
+    private lateinit var switchCrumbsAutoHire: SwitchCompat
+    private lateinit var switchCrumbsAutoUnlock: SwitchCompat
+    private lateinit var switchCrumbsAutoReplace: SwitchCompat
+    private lateinit var switchCrumbsAutoRefresh: SwitchCompat
+    private lateinit var tvCrumbsFullStatus: TextView
+    private lateinit var btnCrumbsUnlockTest: Button
+    private lateinit var btnCrumbsFullStop: Button
+    private var updatingFullUi = false
+
     private val captureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -142,6 +154,39 @@ class MainActivity : AppCompatActivity() {
         updateUi()
     }
 
+    private val crumbsFullSwitchListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        prefs.edit().putBoolean(Prefs.KEY_CRUMBS_FULL_AUTO, checked).apply()
+        if (checked && !AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+            Toast.makeText(
+                this,
+                "접근성 서비스에서 '동물농장 편해져라 얍'을 켜 주세요. 설정 화면으로 이동합니다.",
+                Toast.LENGTH_LONG
+            ).show()
+            openAccessibilitySettings()
+        }
+        updateUi()
+    }
+
+    private val crumbsAutoHireListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        prefs.edit().putBoolean(Prefs.KEY_CRUMBS_AUTO_HIRE, checked).apply()
+        updateUi()
+    }
+
+    private val crumbsAutoUnlockListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        prefs.edit().putBoolean(Prefs.KEY_CRUMBS_AUTO_UNLOCK, checked).apply()
+        updateUi()
+    }
+
+    private val crumbsAutoReplaceListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        prefs.edit().putBoolean(Prefs.KEY_CRUMBS_AUTO_REPLACE, checked).apply()
+        updateUi()
+    }
+
+    private val crumbsAutoRefreshListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        prefs.edit().putBoolean(Prefs.KEY_CRUMBS_AUTO_REFRESH, checked).apply()
+        updateUi()
+    }
+
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         runOnUiThread { updateUi() }
     }
@@ -182,6 +227,17 @@ class MainActivity : AppCompatActivity() {
         spCrumbsInterval = findViewById(R.id.spCrumbsInterval)
         tvLastCrumbsCollect = findViewById(R.id.tvLastCrumbsCollect)
         btnCrumbsTest = findViewById(R.id.btnCrumbsTest)
+
+        // 부스러기 쟁탈전 밤새 풀자동 (v4) 카드
+        switchCrumbsFullAuto = findViewById(R.id.switchCrumbsFullAuto)
+        spCrumbsStrongHours = findViewById(R.id.spCrumbsStrongHours)
+        switchCrumbsAutoHire = findViewById(R.id.switchCrumbsAutoHire)
+        switchCrumbsAutoUnlock = findViewById(R.id.switchCrumbsAutoUnlock)
+        switchCrumbsAutoReplace = findViewById(R.id.switchCrumbsAutoReplace)
+        switchCrumbsAutoRefresh = findViewById(R.id.switchCrumbsAutoRefresh)
+        tvCrumbsFullStatus = findViewById(R.id.tvCrumbsFullStatus)
+        btnCrumbsUnlockTest = findViewById(R.id.btnCrumbsUnlockTest)
+        btnCrumbsFullStop = findViewById(R.id.btnCrumbsFullStop)
 
         findViewById<Button>(R.id.btnPermission).setOnClickListener { openOverlaySettings() }
         findViewById<Button>(R.id.btnStart).setOnClickListener { onStartClicked() }
@@ -229,6 +285,28 @@ class MainActivity : AppCompatActivity() {
         }
         btnCrumbsTest.setOnClickListener { runCrumbsTest() }
 
+        // 부스러기 쟁탈전 밤새 풀자동 (v4)
+        switchCrumbsFullAuto.setOnCheckedChangeListener(crumbsFullSwitchListener)
+        switchCrumbsAutoHire.setOnCheckedChangeListener(crumbsAutoHireListener)
+        switchCrumbsAutoUnlock.setOnCheckedChangeListener(crumbsAutoUnlockListener)
+        switchCrumbsAutoReplace.setOnCheckedChangeListener(crumbsAutoReplaceListener)
+        switchCrumbsAutoRefresh.setOnCheckedChangeListener(crumbsAutoRefreshListener)
+        spCrumbsStrongHours.adapter = buildStrongHoursAdapter()
+        spCrumbsStrongHours.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (updatingFullUi) return
+                val hours = Prefs.CRUMBS_STRONG_HOUR_CHOICES.getOrElse(position) {
+                    Prefs.DEFAULT_CRUMBS_STRONG_HOURS
+                }
+                Prefs.setCrumbsStrongHours(prefs, hours)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {
+            }
+        }
+        btnCrumbsUnlockTest.setOnClickListener { runCrumbsFullTest() }
+        btnCrumbsFullStop.setOnClickListener { stopCrumbsFull() }
+
         rgMode.setOnCheckedChangeListener(modeListener)
     }
 
@@ -254,6 +332,16 @@ class MainActivity : AppCompatActivity() {
     private fun buildCrumbsIntervalAdapter(): ArrayAdapter<String> {
         val labels = ArrayList<String>()
         for (m in Prefs.CRUMBS_INTERVAL_CHOICES) labels.add(m.toString() + "분")
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        return adapter
+    }
+
+    private fun buildStrongHoursAdapter(): ArrayAdapter<String> {
+        val labels = ArrayList<String>()
+        for (h in Prefs.CRUMBS_STRONG_HOUR_CHOICES) {
+            labels.add(if (h <= 0) "공격 안 함" else h.toString() + "시간 이상")
+        }
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         return adapter
@@ -431,6 +519,57 @@ class MainActivity : AppCompatActivity() {
             ).show()
         } catch (t: Throwable) {
             Toast.makeText(this, "테스트를 시작하지 못했어요: ${t.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 부스러기 쟁탈전 밤새 풀자동 (v4)
+    // ---------------------------------------------------------------------
+
+    private fun runCrumbsFullTest() {
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            Toast.makeText(
+                this,
+                "먼저 '접근성 서비스 허용'으로 서비스를 켜 주세요.",
+                Toast.LENGTH_LONG
+            ).show()
+            if (!AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+                openAccessibilitySettings()
+            }
+            return
+        }
+        if (!prefs.getBoolean(Prefs.KEY_RUNNING, false)) {
+            Toast.makeText(
+                this,
+                "먼저 2단계 '화면 인식 시작'을 눌러 주세요.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        try {
+            val intent = Intent(this, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_CRUMBS_FULL_TEST
+            }
+            startService(intent)
+            Toast.makeText(
+                this,
+                "풀자동 1회 테스트를 시작했어요. 의뢰 지도 화면에서 수거·봉인 해제·공격을 한 번 살펴봐요.",
+                Toast.LENGTH_LONG
+            ).show()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "테스트를 시작하지 못했어요: ${t.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun stopCrumbsFull() {
+        try {
+            val intent = Intent(this, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_CRUMBS_FULL_STOP
+            }
+            startService(intent)
+            Toast.makeText(this, "풀자동을 즉시 멈췄어요.", Toast.LENGTH_SHORT).show()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "중지하지 못했어요: ${t.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -713,5 +852,35 @@ class MainActivity : AppCompatActivity() {
         updatingCrumbsUi = false
 
         tvLastCrumbsCollect.text = "최근 수거: " + Prefs.lastCrumbsCollect(prefs)
+
+        // ---- 부스러기 쟁탈전 밤새 풀자동 (v4) 카드 ----
+        switchCrumbsFullAuto.setOnCheckedChangeListener(null)
+        switchCrumbsFullAuto.isChecked = Prefs.isCrumbsFullAutoEnabled(prefs)
+        switchCrumbsFullAuto.setOnCheckedChangeListener(crumbsFullSwitchListener)
+
+        switchCrumbsAutoHire.setOnCheckedChangeListener(null)
+        switchCrumbsAutoHire.isChecked = Prefs.isCrumbsAutoHireEnabled(prefs)
+        switchCrumbsAutoHire.setOnCheckedChangeListener(crumbsAutoHireListener)
+
+        switchCrumbsAutoUnlock.setOnCheckedChangeListener(null)
+        switchCrumbsAutoUnlock.isChecked = Prefs.isCrumbsAutoUnlockEnabled(prefs)
+        switchCrumbsAutoUnlock.setOnCheckedChangeListener(crumbsAutoUnlockListener)
+
+        switchCrumbsAutoReplace.setOnCheckedChangeListener(null)
+        switchCrumbsAutoReplace.isChecked = Prefs.isCrumbsAutoReplaceEnabled(prefs)
+        switchCrumbsAutoReplace.setOnCheckedChangeListener(crumbsAutoReplaceListener)
+
+        switchCrumbsAutoRefresh.setOnCheckedChangeListener(null)
+        switchCrumbsAutoRefresh.isChecked = Prefs.isCrumbsAutoRefreshEnabled(prefs)
+        switchCrumbsAutoRefresh.setOnCheckedChangeListener(crumbsAutoRefreshListener)
+
+        updatingFullUi = true
+        val hourIdx = Prefs.CRUMBS_STRONG_HOUR_CHOICES.indexOf(Prefs.crumbsStrongHours(prefs))
+        if (hourIdx >= 0 && spCrumbsStrongHours.selectedItemPosition != hourIdx) {
+            spCrumbsStrongHours.setSelection(hourIdx)
+        }
+        updatingFullUi = false
+
+        tvCrumbsFullStatus.text = "최근 상태: " + Prefs.crumbsFullStatus(prefs)
     }
 }

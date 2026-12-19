@@ -46,7 +46,9 @@ data class OverlayModel(
     val crumbsAuto: Boolean = false,
     val crumbsLast: String = "",
     val crumbsIntervalMin: Int = Prefs.DEFAULT_CRUMBS_INTERVAL_MIN,
-    val crumbsBusy: Boolean = false
+    val crumbsBusy: Boolean = false,
+    val crumbsFull: Boolean = false,
+    val crumbsFullStatus: String = ""
 )
 
 /**
@@ -72,6 +74,7 @@ class OverlayView(
         fun onBossMoveTest()
         fun onBossPresetToggle()
         fun onCrumbsToggle()
+        fun onCrumbsFullToggle()
     }
 
     private val density: Float = context.resources.displayMetrics.density
@@ -97,6 +100,8 @@ class OverlayView(
     private val tvBossName = TextView(context)
     private val btnCrumbsToggle = TextView(context)
     private val tvCrumbsStatus = TextView(context)
+    private val btnCrumbsFullToggle = TextView(context)
+    private val tvCrumbsFullStatus = TextView(context)
 
     private var expanded = false
     private var lastModel: OverlayModel? = null
@@ -489,6 +494,50 @@ class OverlayView(
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
+
+        // 부스러기 쟁탈전 밤새 풀자동 (v4): [풀자동: ON/OFF] + 최근 상태 한 줄
+        val fullDivider = View(context)
+        fullDivider.setBackgroundColor(Color.parseColor("#33FFFFFF"))
+        panel.addView(
+            fullDivider,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(8)
+            }
+        )
+
+        val fullRow = LinearLayout(context)
+        fullRow.orientation = LinearLayout.HORIZONTAL
+        fullRow.gravity = Gravity.CENTER_VERTICAL
+        fullRow.setPadding(0, dp(6), 0, 0)
+
+        btnCrumbsFullToggle.text = "풀자동: OFF"
+        btnCrumbsFullToggle.textSize = 12f
+        btnCrumbsFullToggle.setTypeface(Typeface.DEFAULT_BOLD)
+        btnCrumbsFullToggle.gravity = Gravity.CENTER
+        btnCrumbsFullToggle.setPadding(dp(6), dp(2), dp(6), dp(2))
+        btnCrumbsFullToggle.setOnClickListener { listener.onCrumbsFullToggle() }
+        fullRow.addView(btnCrumbsFullToggle, LinearLayout.LayoutParams(0, dp(36), 1f))
+
+        panel.addView(
+            fullRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        tvCrumbsFullStatus.setTextColor(Color.parseColor("#94A3B8"))
+        tvCrumbsFullStatus.textSize = 11f
+        tvCrumbsFullStatus.setPadding(0, dp(4), 0, 0)
+        tvCrumbsFullStatus.maxLines = 1
+        tvCrumbsFullStatus.ellipsize = android.text.TextUtils.TruncateAt.END
+        panel.addView(
+            tvCrumbsFullStatus,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -702,6 +751,36 @@ class OverlayView(
             when {
                 model.crumbsBusy -> Color.parseColor("#93C5FD")
                 model.crumbsAuto -> Color.parseColor("#CBD5E1")
+                else -> Color.parseColor("#94A3B8")
+            }
+        )
+
+        // 부스러기 쟁탈전 밤새 풀자동 (v4) 버튼·상태
+        btnCrumbsFullToggle.text = if (model.crumbsFull) "풀자동: ON" else "풀자동: OFF"
+        btnCrumbsFullToggle.setTextColor(if (model.crumbsFull) Color.WHITE else Color.parseColor("#CBD5E1"))
+        btnCrumbsFullToggle.background = if (model.crumbsFull) {
+            roundedBg(
+                Color.parseColor("#14532D"),
+                Color.parseColor("#22C55E"),
+                dp(8),
+                dp(1)
+            )
+        } else {
+            roundedBg(
+                Color.parseColor("#2A3444"),
+                Color.parseColor("#475569"),
+                dp(8),
+                dp(1)
+            )
+        }
+        tvCrumbsFullStatus.text = if (model.crumbsFullStatus.isEmpty()) {
+            "최근 풀자동: 대기 중"
+        } else {
+            "최근 풀자동: " + model.crumbsFullStatus
+        }
+        tvCrumbsFullStatus.setTextColor(
+            when {
+                model.crumbsFull -> Color.parseColor("#CBD5E1")
                 else -> Color.parseColor("#94A3B8")
             }
         )

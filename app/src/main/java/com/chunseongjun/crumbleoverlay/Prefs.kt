@@ -40,6 +40,19 @@ object Prefs {
     const val DEFAULT_CRUMBS_INTERVAL_MS = 30 * 60 * 1000L
     val CRUMBS_INTERVAL_CHOICES = intArrayOf(10, 20, 30, 60)
 
+    // ---- 부스러기 쟁탈전 밤새 풀자동 (v4 · 기본 OFF) ----
+    const val KEY_CRUMBS_FULL_AUTO = "crumbs_full_auto_enabled"   // 밤새 풀자동 마스터 스위치 (기본 false)
+    const val KEY_CRUMBS_STRONG_HOURS = "crumbs_strong_hours"     // 강한 상대 공격 기준(시간): 4/6/8, 0 = 공격 안 함
+    const val KEY_CRUMBS_AUTO_HIRE = "crumbs_auto_hire"           // 공격 전 곰젤리 최대 고용 (기본 true)
+    const val KEY_CRUMBS_AUTO_UNLOCK = "crumbs_auto_unlock"       // 자물쇠 봉인 포탈 자동 해제 (기본 true)
+    const val KEY_CRUMBS_AUTO_REPLACE = "crumbs_auto_replace"     // 승리 시 더 좋은 포탈 자동 교체 (기본 true)
+    const val KEY_CRUMBS_AUTO_REFRESH = "crumbs_auto_refresh"     // 12시간 새로고침 & 자동 정찰 (기본 true)
+    const val KEY_CRUMBS_FULL_STATUS = "crumbs_full_status"       // 최근 풀자동 상태 문자열
+
+    const val DEFAULT_CRUMBS_STRONG_HOURS = 4
+    val CRUMBS_STRONG_HOUR_CHOICES = intArrayOf(4, 6, 8, 0)
+    const val DEFAULT_CRUMBS_FULL_STATUS = "대기 중"
+
     const val DEFAULT_BOSS_MOVE_MS = 2000L
     const val MIN_BOSS_MOVE_MS = 500L
     const val MAX_BOSS_MOVE_MS = 4000L
@@ -194,5 +207,48 @@ object Prefs {
 
     fun setLastCrumbsCollect(p: SharedPreferences, text: String) {
         p.edit().putString(KEY_LAST_CRUMBS_COLLECT, text).apply()
+    }
+
+    // ---------------------------------------------------------------------
+    // 부스러기 쟁탈전 밤새 풀자동 (v4)
+    // ---------------------------------------------------------------------
+
+    /** 밤새 풀자동 마스터 스위치 (기본 OFF) */
+    fun isCrumbsFullAutoEnabled(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_CRUMBS_FULL_AUTO, false)
+
+    /** 강한 상대 공격 기준(시간). 목록(4/6/8/0)에 없는 값이면 기본 4시간. 0 = 공격 안 함 */
+    fun crumbsStrongHours(p: SharedPreferences): Int {
+        val v = p.getInt(KEY_CRUMBS_STRONG_HOURS, DEFAULT_CRUMBS_STRONG_HOURS)
+        return if (CRUMBS_STRONG_HOUR_CHOICES.contains(v)) v else DEFAULT_CRUMBS_STRONG_HOURS
+    }
+
+    fun setCrumbsStrongHours(p: SharedPreferences, hours: Int) {
+        val v = if (CRUMBS_STRONG_HOUR_CHOICES.contains(hours)) hours else DEFAULT_CRUMBS_STRONG_HOURS
+        p.edit().putInt(KEY_CRUMBS_STRONG_HOURS, v).apply()
+    }
+
+    /** 공격 전 곰젤리 최대 고용 (기본 ON) */
+    fun isCrumbsAutoHireEnabled(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_CRUMBS_AUTO_HIRE, true)
+
+    /** 자물쇠 봉인 포탈 자동 해제 (기본 ON) */
+    fun isCrumbsAutoUnlockEnabled(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_CRUMBS_AUTO_UNLOCK, true)
+
+    /** 승리 시 더 좋은 포탈 자동 교체 (기본 ON) */
+    fun isCrumbsAutoReplaceEnabled(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_CRUMBS_AUTO_REPLACE, true)
+
+    /** 12시간 새로고침 & 자동 정찰 (기본 ON) */
+    fun isCrumbsAutoRefreshEnabled(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_CRUMBS_AUTO_REFRESH, true)
+
+    /** 최근 풀자동 상태 문자열 */
+    fun crumbsFullStatus(p: SharedPreferences): String =
+        p.getString(KEY_CRUMBS_FULL_STATUS, DEFAULT_CRUMBS_FULL_STATUS) ?: DEFAULT_CRUMBS_FULL_STATUS
+
+    fun setCrumbsFullStatus(p: SharedPreferences, text: String) {
+        p.edit().putString(KEY_CRUMBS_FULL_STATUS, text).apply()
     }
 }

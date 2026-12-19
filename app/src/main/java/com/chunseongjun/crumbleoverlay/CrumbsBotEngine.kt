@@ -1,0 +1,376 @@
+package com.chunseongjun.crumbleoverlay
+
+import java.util.Locale
+
+/**
+ * 부스러기 쟁탈전 밤새 풀자동(v4)의 순수 판단 로직.
+ * 화면 OCR 이 읽어 온 글자만 받아서 "지금 어떤 화면인지 / 공격할지 / 교체할지"를 정한다.
+ * Android API 에 의존하지 않아 verify.py 에서 같은 규칙을 미러로 검증할 수 있다.
+ */
+object CrumbsBotEngine {
+
+    // 포탈 등급: C < U < R < SR < SSR  (숫자가 클수록 좋음)
+    const val TIER_C = 1
+    const val TIER_U = 2
+    const val TIER_R = 3
+    const val TIER_SR = 4
+    const val TIER_SSR = 5
+
+    // 강한 상대 공격 기준(시간) 선택 목록. 0 = "공격 안 함"(나보다 셀 때는 절대 공격하지 않음)
+    val STRONG_HOUR_CHOICES = intArrayOf(4, 6, 8, 0)
+    const val STRONG_HOUR_NEVER = 0
+    const val DEFAULT_STRONG_HOURS = 4
+
+    /** 지금 화면 종류 */
+    enum class Screen {
+        MAP,            // 의뢰 지도 (아무 패널/팝업 없음)
+        PREP,           // 공격 준비 패널 (공격하기 / 누적 보상 / 상대·내 투력)
+        HIRE,           // 곰젤리 고용실 모달
+        LOCKED_PANEL,   // 봉인 포탈 패널 (봉인 풀기)
+        UNLOCK_POPUP,   // 봉인 해제 팝업 (남은 봉인 게이지)
+        PORTAL_PANEL,   // 내 포탈 패널 (보상 받기 / 정령 포기)
+        SUCCESS_PANEL,  // 포탈 공격 성공! (지금 점령 중인 포탈 vs 새로 얻은 포탈)
+        CONFIRM_POPUP,  // 넘어갈까요? / 교체할까요? 확인 팝업
+        REWARD_POPUP,   // 보상 획득! 팝업
+        COLLECT_POPUP,  // 채굴 성공! 팝업 (v3 수거)
+        AUTO_MODAL,     // 자동 진행 설정 (정찰 보내기)
+        BATTLE_RESULT,  // WIN / LOSE / 화면을 탭하세요
+        OTHER
+    }
+
+    data class PortalInfo(val tier: Int, val level: Int, val remainPct: Int)
+    data class CardInfo(val tier: Int, val level: Int, val remainPct: Int, val hourly: Int?)
+
+    private val WS = Regex("\\s+")
+
+    /** 공백을 모두 지운 글자 (한국어 OCR 줄바꿈/띄어쓰기 흔들림 방지) */
+    fun flatten(text: String): String = text.replace(WS, "")
+
+    fun containsAny(text: String, vararg keywords: String): Boolean {
+        val flat = flatten(text)
+        for (k in keywords) {
+            if (k.isNotEmpty() && flat.contains(k)) return true
+        }
+        return false
+    }
+
+    /**
+     * OCR 글자 전체로 화면 종류 판별.
+     * 패널/팝업 뒤에 깔린 지도 글자가 섞여도 되도록 팝업·패널 표식을 먼저 본다.
+     */
+    fun classifyScreen(text: String): Screen {
+        val flat = flatten(text)
+        val up = flat.uppercase(Locale.ROOT)
+        if (flat.contains("봉인해제")) return Screen.UNLOCK_POPUP
+        if (flat.contains("곰젤리고용실") || flat.contains("최대고용수")) return Screen.HIRE
+        if (flat.contains("포탈공격성공") || flat.contains("새로얻은포탈")) return Screen.SUCCESS_PANEL
+        if (flat.contains("넘어갈까요") || flat.contains("정령되지않으며") ||
+            (flat.contains("교체") && (flat.contains("할까요") || flat.contains("하시겠")))
+        ) return Screen.CONFIRM_POPUP
+        if (flat.contains("보상획득")) return Screen.REWARD_POPUP
+        if (flat.contains("채굴성공")) return Screen.COLLECT_POPUP
+        if (flat.contains("자동진행설정") || flat.contains("아르바이트정찰") || flat.contains("알바정찰")) {
+            return Screen.AUTO_MODAL
+        }
+        if (flat.contains("공격하기") || flat.contains("공격성공보상") || flat.contains("누적보상")) {
+            return Screen.PREP
+        }
+        if (flat.contains("봉인풀기") || flat.contains("봉인포탈")) return Screen.LOCKED_PANEL
+        if (flat.contains("보상받기") || flat.contains("정령포기")) return Screen.PORTAL_PANEL
+        if (up.contains("WIN") || up.contains("LOSE") || flat.contains("화면을탭하세요") ||
+            flat.contains("패배")
+        ) return Screen.BATTLE_RESULT
+        if (flat.contains("부스러기") && (flat.contains("의뢰지도") || flat.contains("쟁탈전"))) {
+            return Screen.MAP
+        }
+        return Screen.OTHER
+    }
+
+    // ---------------------------------------------------------------------
+    // 숫자·등급 읽기
+    // ---------------------------------------------------------------------
+
+    private fun unitMultiplier(unit: Char): Double = when (unit) {
+        'K' -> 1e3
+        'M' -> 1e6
+        'B', 'G' -> 1e9
+        'T' -> 1e12
+        'P' -> 1e15
+        'E' -> 1e18
+        else -> 1.0
+    }
+
+    /**
+     * "289.19M", "101.02M", "1.2B", "350K", "12,345" 같은 투력 글자 → 숫자.
+     * 상대/내 투력 박스에는 "P 882" 처럼 작은 포인트 숫자도 함께 있으므로
+     * 단위가 붙은 값 중 가장 큰 것을 고른다. 단위가 하나도 없으면 큰 순수 숫자(4자리 이상)만 받는다.
+     */
+    fun parsePower(text: String): Double? {
+        if (text.isBlank()) return null
+        val up = text.uppercase(Locale.ROOT)
+        val joined = up.replace(Regex("(\\d)\\s+([KMBTGPE])"), "$1$2")
+        val withUnit = Regex("(\\d{1,4}(?:[.,]\\d{1,3})?)\\s*([KMBTGPE])").findAll(joined).mapNotNull { m ->
+            val raw = m.groupValues[1].replace(',', '.')
+            val num = raw.toDoubleOrNull() ?: return@mapNotNull null
+            val mult = unitMultiplier(m.groupValues[2][0])
+            if (mult <= 1.0) null else num * mult
+        }.toList()
+        if (withUnit.isNotEmpty()) return withUnit.maxOrNull()
+        val plain = Regex("(\\d{1,3}(?:,\\d{3})+|\\d{4,})").findAll(joined).mapNotNull { m ->
+            m.groupValues[1].replace(",", "").toDoubleOrNull()
+        }.toList()
+        return plain.maxOrNull()
+    }
+
+    /** "1시간 누적 보상" → 1.0 (시간). "30분 누적"은 0.5. 시간 글자가 없으면 null (= 공격 안 함) */
+    fun parseAccumulatedHours(text: String): Double? {
+        val flat = flatten(text).uppercase(Locale.ROOT)
+        val m = Regex("(\\d{1,2})시간누적").find(flat) ?: Regex("누적[^0-9]{0,4}(\\d{1,2})시간").find(flat)
+        if (m != null) {
+            val h = m.groupValues[1].toDoubleOrNull()
+            if (h != null) return h
+        }
+        val mm = Regex("(\\d{1,3})분누적").find(flat)
+        if (mm != null) {
+            val v = mm.groupValues[1].toDoubleOrNull() ?: return null
+            return v / 60.0
+        }
+        return null
+    }
+
+    fun parsePercent(text: String): Int? {
+        val m = Regex("(\\d{1,3})\\s*%").find(text) ?: return null
+        val v = m.groupValues[1].toIntOrNull() ?: return null
+        return v.coerceIn(0, 100)
+    }
+
+    fun parseLevel(text: String): Int? {
+        val m = Regex("[Ll]\\s*[Vv]\\.?\\s*(\\d{1,2})").find(text) ?: return null
+        return m.groupValues[1].toIntOrNull()
+    }
+
+    fun tierOf(token: String): Int? = when (token.uppercase(Locale.ROOT)) {
+        "SSR" -> TIER_SSR
+        "SR" -> TIER_SR
+        "R" -> TIER_R
+        "U" -> TIER_U
+        "C" -> TIER_C
+        else -> null
+    }
+
+    /**
+     * 카드/슬롯 OCR 글자에서 등급(C/U/R/SR/SSR) 찾기.
+     * "Lv" 앞쪽 글자(등급 배지 자리)를 먼저 보고, 없으면 전체에서 SSR→SR→R→U→C 순으로 찾는다.
+     */
+    fun parseTier(text: String): Int? {
+        val up = flatten(text).uppercase(Locale.ROOT)
+        val lvAt = up.indexOf("LV")
+        val head = if (lvAt >= 0) up.substring(0, lvAt) else up
+        for (token in listOf("SSR", "SR", "R", "U", "C")) {
+            if (head.contains(token)) return tierOf(token)
+        }
+        for (token in listOf("SSR", "SR", "R", "U", "C")) {
+            if (up.contains(token)) return tierOf(token)
+        }
+        return null
+    }
+
+    /**
+     * 시간당 보상 숫자 ("187" / "188(+1)") 읽기.
+     * 아래 "P 40" / "30(-10)" 줄(포인트)은 건너뛴다.
+     */
+    fun parseHourlyReward(text: String): Int? {
+        if (text.isBlank()) return null
+        val flat = flatten(text)
+        // 증감 표시가 붙은 줄: "188(+1)" → 188
+        val withDelta = Regex("(\\d[\\d,]*)\\([+-]?\\d+\\)").find(flat)
+        if (withDelta != null) {
+            return withDelta.groupValues[1].replace(",", "").toIntOrNull()
+        }
+        for (rawLine in text.lines()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            // "P 40" 처럼 P 포인트 줄은 보상 숫자가 아니다
+            if (Regex("^[PpⓅ]\\s*\\d").containsMatchIn(line)) continue
+            if (Regex("[Ll][Vv]").containsMatchIn(line)) continue
+            if (line.contains("%")) continue
+            val m = Regex("(\\d[\\d,]*)").find(line) ?: continue
+            val v = m.groupValues[1].replace(",", "").toIntOrNull()
+            if (v != null) return v
+        }
+        return null
+    }
+
+    /** 카드 위 칸(등급·Lv·남은 보상량) + 아래 칸(시간당 보상) OCR → CardInfo */
+    fun parseCard(topText: String, midText: String): CardInfo? {
+        val tier = parseTier(topText) ?: return null
+        val level = parseLevel(topText) ?: 0
+        val pct = parsePercent(topText) ?: return null
+        val hourly = parseHourlyReward(midText)
+        return CardInfo(tier, level, pct, hourly)
+    }
+
+    /**
+     * "점령 중인 포탈 4/4" 줄의 슬롯 4개 읽기.
+     * "R Lv.16 50% U Lv.17 88% U Lv.16 92% SSR Lv.20 17%" → [PortalInfo x4]
+     */
+    fun parseSlots(text: String): List<PortalInfo> {
+        if (text.isBlank()) return emptyList()
+        val flat = flatten(text)
+        val strict = Regex("(SSR|SR|R|U|C)[^0-9]{0,8}?L[Vv]\\.?(\\d{1,2})[^0-9%]{0,12}?(\\d{1,3})%")
+        val out = ArrayList<PortalInfo>()
+        for (m in strict.findAll(flat)) {
+            val tier = tierOf(m.groupValues[1]) ?: continue
+            val level = m.groupValues[2].toIntOrNull() ?: continue
+            val pct = m.groupValues[3].toIntOrNull()?.coerceIn(0, 100) ?: continue
+            out.add(PortalInfo(tier, level, pct))
+        }
+        if (out.size >= 4) return out.take(4)
+        // 보조: OCR 이 배지들 → Lv들 → %들 순서로 따로 읽었을 때
+        val tiers = Regex("SSR|SR|R|U|C").findAll(flat).mapNotNull { tierOf(it.value) }.toList()
+        val levels = Regex("L[Vv]\\.?(\\d{1,2})").findAll(flat).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+        val pcts = Regex("(\\d{1,3})%").findAll(flat).mapNotNull {
+            it.groupValues[1].toIntOrNull()?.coerceIn(0, 100)
+        }.toList()
+        val n = minOf(tiers.size, levels.size, pcts.size)
+        if (n >= 4) return (0 until 4).map { PortalInfo(tiers[it], levels[it], pcts[it]) }
+        return out
+    }
+
+    /** 4개 슬롯 중 가장 약한 슬롯(등급 낮음 → 남은 보상 % 낮음 → 레벨 낮음 순). 0부터 시작하는 인덱스. */
+    fun weakestSlotIndex(slots: List<PortalInfo>): Int? {
+        if (slots.isEmpty()) return null
+        var best = 0
+        for (i in slots.indices) {
+            val a = slots[i]
+            val b = slots[best]
+            val worse = when {
+                a.tier != b.tier -> a.tier < b.tier
+                a.remainPct != b.remainPct -> a.remainPct < b.remainPct
+                a.level != b.level -> a.level < b.level
+                else -> false
+            }
+            if (worse) best = i
+        }
+        return best
+    }
+
+    fun slotMatchesCard(slot: PortalInfo, card: CardInfo): Boolean =
+        slot.tier == card.tier && slot.level == card.level && slot.remainPct == card.remainPct
+
+    // ---------------------------------------------------------------------
+    // 공격 / 교체 판단
+    // ---------------------------------------------------------------------
+
+    /**
+     * 공격할지 정한다.
+     *  - 누적 보상 시간 글자가 없으면(hours == null) → 절대 공격하지 않는다.
+     *  - 내 투력 >= 상대 투력 → 공격.
+     *  - 상대가 더 셀 때 → 누적 시간이 기준(minStrongHours) 이상일 때만 공격.
+     *    (기준 0 = "공격 안 함" → 상대가 더 세면 공격하지 않음)
+     */
+    fun shouldAttack(myPower: Double?, enemyPower: Double?, hours: Double?, minStrongHours: Int): Boolean {
+        if (hours == null) return false
+        if (myPower == null || enemyPower == null) return false
+        if (myPower >= enemyPower) return true
+        if (minStrongHours <= STRONG_HOUR_NEVER) return false
+        return hours >= minStrongHours
+    }
+
+    /**
+     * "포탈 공격 성공!" 에서 새 포탈로 교체할지.
+     * 엄격히 더 좋을 때만 교체: 등급 높음 → 같은 등급에서 시간당 보상 높음 → 같으면 남은 보상 % 높음.
+     * 시간당 보상을 못 읽었을 때는 남은 보상 % 가 더 높을 때만 교체하고(같으면 넘어가기),
+     * 한쪽만 시간당 보상을 읽었으면 비교할 수 없으므로 넘어가기.
+     */
+    fun shouldReplace(newPortal: CardInfo, current: CardInfo): Boolean {
+        if (newPortal.tier != current.tier) return newPortal.tier > current.tier
+        val nh = newPortal.hourly
+        val ch = current.hourly
+        if (nh != null && ch != null) {
+            if (nh != ch) return nh > ch
+            return newPortal.remainPct > current.remainPct
+        }
+        if (newPortal.hourly == null && current.hourly == null) {
+            return newPortal.remainPct > current.remainPct
+        }
+        return false
+    }
+
+    // ---------------------------------------------------------------------
+    // 지도 HUD 읽기
+    // ---------------------------------------------------------------------
+
+    /** "정찰 현황 1/4" → 1. 못 읽으면 null */
+    fun parseScoutCount(text: String): Int? {
+        if (text.isBlank()) return null
+        val flat = flatten(text)
+        val m = Regex("정찰[^0-9]{0,6}?(\\d{1,2})/(\\d{1,2})").find(flat) ?: return null
+        val cur = m.groupValues[1].toIntOrNull() ?: return null
+        val max = m.groupValues[2].toIntOrNull() ?: return null
+        return if (max > 0) cur.coerceIn(0, max) else cur
+    }
+
+    /** 왼쪽 아래 갱신 타이머가 "지금 갱신 가능" 상태인가? ("11시간 28분 10초 후 갱신 가능" 이면 false) */
+    fun isMapRefreshReady(text: String): Boolean {
+        val flat = flatten(text)
+        if (!flat.contains("갱신")) return false
+        if (flat.contains("후")) return false
+        if (Regex("\\d+\\s*(초|분|시간)").containsMatchIn(text)) return false
+        return flat.contains("가능") || flat.contains("갱신")
+    }
+
+    /** 공격 가능 배지 OCR 글자가 "공격 가능!" 인가? ("점령 완료!" / "정령 완료!" 는 false) */
+    fun isAttackableBadgeText(text: String): Boolean {
+        val flat = flatten(text)
+        if (flat.contains("완료")) return false
+        return flat.contains("공격") || flat.contains("가능")
+    }
+
+    /** 곰젤리 고용실 모달이 이미 최대인가? ("최대 고용 수 : 50/50" → true, "더 이상 고용할 수 없습니다" → true) */
+    fun isHireMaxed(text: String): Boolean {
+        val flat = flatten(text)
+        if (flat.contains("더이상고용")) return true
+        val m = Regex("최대고용수[^0-9]{0,3}(\\d{1,3})/(\\d{1,3})").find(flat) ?: return false
+        val cur = m.groupValues[1].toIntOrNull() ?: return false
+        val max = m.groupValues[2].toIntOrNull() ?: return false
+        return max in 1..999 && cur >= max
+    }
+
+    /** 봉인 해제 팝업 가운데의 남은 게이지 % 글자만 읽는다. ("17%" → 17) */
+    fun parseUnlockPercent(text: String): Int? {
+        val m = Regex("(\\d{1,3})\\s*%").find(text) ?: return null
+        val v = m.groupValues[1].toIntOrNull() ?: return null
+        return v.coerceIn(0, 100)
+    }
+
+    /** 공격하기 버튼 아래 "8/10" 같은 남은 공격 횟수. 없으면 null */
+    fun parseTickets(text: String): Int? {
+        val flat = flatten(text)
+        val m = Regex("(\\d{1,2})/(\\d{1,2})").find(flat) ?: return null
+        return m.groupValues[1].toIntOrNull()
+    }
+
+    // ---------------------------------------------------------------------
+    // 상태 문구용 포맷
+    // ---------------------------------------------------------------------
+
+    fun describeTier(tier: Int): String = when (tier) {
+        TIER_SSR -> "SSR"
+        TIER_SR -> "SR"
+        TIER_R -> "R"
+        TIER_U -> "U"
+        TIER_C -> "C"
+        else -> "?"
+    }
+
+    fun describeCard(card: CardInfo): String {
+        val hourly = if (card.hourly != null) " " + card.hourly + "/h" else ""
+        return describeTier(card.tier) + " Lv." + card.level + " " + card.remainPct + "%" + hourly
+    }
+
+    fun formatHours(hours: Double): String {
+        if (hours == Math.floor(hours)) return hours.toInt().toString() + "시간"
+        return String.format(Locale.US, "%.1f시간", hours)
+    }
+}

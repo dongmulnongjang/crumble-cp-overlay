@@ -73,6 +73,50 @@ class AutoMoveAccessibilityService : AccessibilityService() {
         const val CRUMBS_SLOT_FROM_BOTTOM = 0.2785f
         const val CRUMBS_SLOT_COUNT = 4
 
+        // -----------------------------------------------------------------
+        // 부스러기 쟁탈전 밤새 풀자동 (v4) 탭 좌표
+        // (실제 스크린샷 955x2048 · 영상 프레임 480x1031 실측, 화면 폭 W 기준 비율)
+        //  * 모든 패널/모달은 아래쪽에 붙어 있어 y = H - (아래에서부터 비율) * W 로 계산한다.
+        //  * 지도 왼쪽 아래 새로고침(↺) · Auto 버튼
+        // -----------------------------------------------------------------
+        const val CRUMBS_REFRESH_X = 0.075f
+        const val CRUMBS_REFRESH_FROM_BOTTOM = 0.431f
+        const val CRUMBS_AUTO_X = 0.216f
+        const val CRUMBS_AUTO_FROM_BOTTOM = 0.409f
+        // 공격 준비 패널: 곰젤리 고용 상자(x50 베어 아이콘), 공격하기 버튼
+        const val PREP_HIRE_X = 0.619f
+        const val PREP_HIRE_FROM_BOTTOM = 0.4604f
+        const val PREP_ATTACK_X = 0.497f
+        const val PREP_ATTACK_FROM_BOTTOM = 0.235f
+        // 곰젤리 고용실 모달: 고용하기 버튼
+        const val HIRE_BTN_X = 0.50f
+        const val HIRE_BTN_FROM_BOTTOM = 0.262f
+        // 포탈 패널: 봉인 풀기(청록) → 봉인 해제 후 같은 자리가 보상 받기(주황)
+        const val PORTAL_ACTION_X = 0.498f
+        const val PORTAL_ACTION_FROM_BOTTOM = 0.444f
+        // 봉인 해제 팝업: 봉인 풀기 (20) 주황 버튼
+        const val UNLOCK_TAP_X = 0.497f
+        const val UNLOCK_TAP_FROM_BOTTOM = 0.3125f
+        // 포탈 공격 성공! 패널: 넘어가기 / 교체하기
+        const val SUCCESS_SKIP_X = 0.301f
+        const val SUCCESS_REPLACE_X = 0.691f
+        const val SUCCESS_BTN_FROM_BOTTOM = 0.432f
+        // 포탈 공격 성공! 패널: 점령 중인 포탈 4/4 슬롯 4곳
+        const val SUCCESS_SLOT1_X = 0.203f
+        const val SUCCESS_SLOT2_X = 0.402f
+        const val SUCCESS_SLOT3_X = 0.601f
+        const val SUCCESS_SLOT4_X = 0.801f
+        const val SUCCESS_SLOT_FROM_BOTTOM = 0.90f
+        // 넘어갈까요? / 교체할까요? 확인 팝업: 주황 확인 버튼
+        const val CONFIRM_X = 0.497f
+        const val CONFIRM_FROM_BOTTOM = 0.2104f
+        // 자동 진행 설정 모달: 아르바이트 정찰 일괄 보내기(초록) 버튼
+        const val SCOUT_SEND_X = 0.495f
+        const val SCOUT_SEND_FROM_BOTTOM = 0.337f
+        // 전투 결과(WIN 등) 화면 넘기기: 화면 가운데
+        const val ADVANCE_X = 0.50f
+        const val ADVANCE_Y = 0.50f
+
         // 탭 한 번 누르는 시간과 단계 사이 대기(ms)
         const val TAP_HOLD_MS = 60L
         const val PRESET_STEP1_DELAY_MS = 650L       // ① 쿠키 탭 → 쿠키 화면이 뜰 때까지
@@ -171,6 +215,53 @@ class AutoMoveAccessibilityService : AccessibilityService() {
         /** 보상 팝업(채굴 성공!)을 닫는 아래 가운데 주황 X 좌표. 프리셋 X 와 같은 버튼. */
         fun crumbsClosePoint(w: Float, h: Float): Point =
             Point((SW_CLOSE_X * w).toInt(), (h - SW_CLOSE_FROM_BOTTOM * w).toInt())
+
+        /** 아래에서부터 k*W 위치의 (x비율, 아래비율) 탭 좌표. (v4 풀자동 공용) */
+        fun crumbsBottomPoint(xFrac: Float, fromBottom: Float, w: Float, h: Float): Point =
+            Point((xFrac * w).toInt(), (h - fromBottom * w).toInt())
+
+        fun crumbsRefreshPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(CRUMBS_REFRESH_X, CRUMBS_REFRESH_FROM_BOTTOM, w, h)
+
+        fun crumbsAutoPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(CRUMBS_AUTO_X, CRUMBS_AUTO_FROM_BOTTOM, w, h)
+
+        fun prepHirePoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(PREP_HIRE_X, PREP_HIRE_FROM_BOTTOM, w, h)
+
+        fun prepAttackPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(PREP_ATTACK_X, PREP_ATTACK_FROM_BOTTOM, w, h)
+
+        fun hireButtonPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(HIRE_BTN_X, HIRE_BTN_FROM_BOTTOM, w, h)
+
+        fun portalActionPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(PORTAL_ACTION_X, PORTAL_ACTION_FROM_BOTTOM, w, h)
+
+        fun unlockTapPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(UNLOCK_TAP_X, UNLOCK_TAP_FROM_BOTTOM, w, h)
+
+        fun successSkipPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(SUCCESS_SKIP_X, SUCCESS_BTN_FROM_BOTTOM, w, h)
+
+        fun successReplacePoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(SUCCESS_REPLACE_X, SUCCESS_BTN_FROM_BOTTOM, w, h)
+
+        /** 포탈 공격 성공! 패널의 점령 중인 포탈 슬롯(k = 1..4) */
+        fun successSlotPoint(k: Int, w: Float, h: Float): Point {
+            val xs = floatArrayOf(SUCCESS_SLOT1_X, SUCCESS_SLOT2_X, SUCCESS_SLOT3_X, SUCCESS_SLOT4_X)
+            val idx = k.coerceIn(1, 4) - 1
+            return crumbsBottomPoint(xs[idx], SUCCESS_SLOT_FROM_BOTTOM, w, h)
+        }
+
+        fun confirmPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(CONFIRM_X, CONFIRM_FROM_BOTTOM, w, h)
+
+        fun scoutSendPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(SCOUT_SEND_X, SCOUT_SEND_FROM_BOTTOM, w, h)
+
+        /** 전투 결과 화면 넘기기: 화면 가운데 (x=0.50W, y=0.50H) */
+        fun advancePoint(w: Float, h: Float): Point = Point((ADVANCE_X * w).toInt(), (ADVANCE_Y * h).toInt())
 
         /**
          * k번째(1..7) 프리셋 줄의 화면 픽셀 좌표.

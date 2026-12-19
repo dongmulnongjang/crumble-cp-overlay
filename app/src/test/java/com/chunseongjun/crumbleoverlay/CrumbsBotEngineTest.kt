@@ -1,0 +1,185 @@
+package com.chunseongjun.crumbleoverlay
+
+/**
+ * CrumbsBotEngine(순수 Kotlin, Android 의존 없음) 단위 테스트.
+ * 실행: scratch/crumble-overlay/run_engine_tests.sh  (kotlinc + JVM)
+ * 또는 Android Studio 에서 이 파일을 test 소스로 실행.
+ * ※ 닉네임(계정명)은 어디에도 쓰지 않는다 — 상대/내 투력은 "위 줄 / 아래 줄" 위치(OCR 박스)로만 구분한다.
+ */
+private var passed = 0
+private var failed = 0
+
+private fun t(name: String, cond: Boolean) {
+    if (cond) {
+        passed++
+        println("  OK   $name")
+    } else {
+        failed++
+        println("  FAIL $name")
+    }
+}
+
+private fun near(a: Double?, b: Double, eps: Double = 1e-6): Boolean = a != null && Math.abs(a - b) <= eps
+
+fun main() {
+    val E = CrumbsBotEngine
+
+    // ---- 1. 투력 읽기 (K / M / B / G / T, 공백·콤마·여러 줄) ----
+    t("parsePower: 101.02M", near(E.parsePower("101.02M"), 101.02e6))
+    t("parsePower: 289.19M", near(E.parsePower("289.19M"), 289.19e6))
+    t("parsePower: 350K", near(E.parsePower("350K"), 350e3))
+    t("parsePower: 1.2B", near(E.parsePower("1.2B"), 1.2e9))
+    t("parsePower: 3.4G (= 3.4B, CpParser G=1e9)", near(E.parsePower("3.4G"), 3.4e9))
+    t("parsePower: 1T", near(E.parsePower("1T"), 1e12))
+    t("parsePower: 숫자·단위 사이 공백 '289.19 M'", near(E.parsePower("289.19 M"), 289.19e6))
+    t("parsePower: 소문자 '289.19m'", near(E.parsePower("289.19m"), 289.19e6))
+    t("parsePower: 콤마 소수 '289,19M'", near(E.parsePower("289,19M"), 289.19e6))
+    t("parsePower: 상대 줄 전체(적 닉네임 + 101.02M + P 882) → 가장 큰 단위 숫자", near(E.parsePower("적닉네임\n101.02M\nP 882"), 101.02e6))
+    t("parsePower: 내 줄 전체(내 닉네임 + 289.19M + P 2,000) → P 2,000 무시", near(E.parsePower("내닉네임\n289.19M\nP 2,000"), 289.19e6))
+    t("parsePower: 단위 없는 콤마 숫자 '12,345'", near(E.parsePower("12,345"), 12345.0))
+    t("parsePower: 4자리 미만 단위 없는 숫자(P 882)는 투력 아님", E.parsePower("P 882") == null)
+    t("parsePower: 빈 글자 → null", E.parsePower("") == null && E.parsePower("   ") == null)
+    t("parsePower: 글자만 → null", E.parsePower("적닉네임") == null)
+
+    // ---- 2. 누적 보상 시간 ----
+    t("parseAccumulatedHours: 1시간 누적 보상 → 1", near(E.parseAccumulatedHours("1시간 누적 보상"), 1.0))
+    t("parseAccumulatedHours: 4시간 누적 보상 + 숫자들 → 4", near(E.parseAccumulatedHours("4시간 누적 보상\n112 618 183 19 137"), 4.0))
+    t("parseAccumulatedHours: 12시간누적(붙여쓰기) → 12", near(E.parseAccumulatedHours("12시간누적 보상"), 12.0))
+    t("parseAccumulatedHours: 누적 6시간(어순 반대) → 6", near(E.parseAccumulatedHours("누적 6시간 보상"), 6.0))
+    t("parseAccumulatedHours: 30분 누적 → 0.5", near(E.parseAccumulatedHours("30분 누적 보상"), 0.5))
+    t("parseAccumulatedHours: 시간 글자 없음 → null", E.parseAccumulatedHours("남은 보상량 79%\n공격 성공 보상\n정령 획득 확률!\n적이 점령 중!") == null)
+    t("parseAccumulatedHours: 빈 글자 → null", E.parseAccumulatedHours("") == null)
+
+    // ---- 3. 등급 / 레벨 / % / 시간당 보상 ----
+    t("tier 순서: C(1) < U(2) < R(3) < SR(4) < SSR(5)",
+        E.TIER_C == 1 && E.TIER_U == 2 && E.TIER_R == 3 && E.TIER_SR == 4 && E.TIER_SSR == 5 &&
+            E.tierOf("C") == 1 && E.tierOf("U") == 2 && E.tierOf("R") == 3 && E.tierOf("SR") == 4 && E.tierOf("SSR") == 5)
+    t("parseTier: '지금 점령 중인 포탈\\nR\\nLv.16' → R(3)", E.parseTier("지금 점령 중인 포탈\nR\nLv.16") == 3)
+    t("parseTier: '새로 얻은 포탈\\nU\\nLv.18' → U(2)", E.parseTier("새로 얻은 포탈\nU\nLv.18") == 2)
+    t("parseTier: 'SSR\\nLv.20' → SSR(5)", E.parseTier("SSR\nLv.20") == 5)
+    t("parseTier: 'SR Lv.9' → SR(4)", E.parseTier("SR Lv.9") == 4)
+    t("parseTier: 'C Lv.17' → C(1)", E.parseTier("C Lv.17") == 1)
+    t("parseTier: 'R Lv.16' (붙여쓰기 'RLv.16') → R(3)", E.parseTier("RLv.16") == 3)
+    t("parseTier: 등급 글자 없음 → null", E.parseTier("Lv.16 50%") == null)
+    t("parseLevel: Lv.16 / LV. 20 / lv.5", E.parseLevel("Lv.16") == 16 && E.parseLevel("LV. 20") == 20 && E.parseLevel("lv.5") == 5)
+    t("parsePercent: 50% / 79% / 0% / 100%", E.parsePercent("남은 보상량\n50%") == 50 && E.parsePercent("79%") == 79 && E.parsePercent("0%") == 0 && E.parsePercent("100%") == 100)
+    t("parsePercent: % 없음 → null", E.parsePercent("남은 보상량") == null)
+    t("parseHourlyReward: 왼쪽 '187\\n40' → 187", E.parseHourlyReward("187\n40") == 187)
+    t("parseHourlyReward: 왼쪽 '187\\nP 40' → 187 (P 줄 무시)", E.parseHourlyReward("187\nP 40") == 187)
+    t("parseHourlyReward: 'P 40\\n187' 도 187 (P 줄 무시)", E.parseHourlyReward("P 40\n187") == 187)
+    t("parseHourlyReward: '188(+1)\\n30(-10)' → 188", E.parseHourlyReward("188(+1)\n30(-10)") == 188)
+    t("parseHourlyReward: '1,234(+12)' → 1234", E.parseHourlyReward("1,234(+12)\n30(-10)") == 1234)
+    t("parseHourlyReward: '30(-10)' 만 → 30", E.parseHourlyReward("30(-10)") == 30)
+    t("parseHourlyReward: 빈 글자 → null", E.parseHourlyReward("") == null)
+
+    // ---- 4. 카드 읽기 ----
+    val left = E.parseCard("지금 점령 중인 포탈\nR\nLv.16\n남은 보상량\n50%", "187\n40")
+    val right = E.parseCard("새로 얻은 포탈\nU\nLv.18\n남은 보상량\n79%", "188(+1)\n30(-10)")
+    t("parseCard 왼쪽: R Lv.16 50% 187", left == CrumbsBotEngine.CardInfo(3, 16, 50, 187))
+    t("parseCard 오른쪽: U Lv.18 79% 188", right == CrumbsBotEngine.CardInfo(2, 18, 79, 188))
+    t("parseCard: 등급 못 읽으면 null", E.parseCard("Lv.16\n50%", "187") == null)
+    t("parseCard: % 못 읽으면 null", E.parseCard("R Lv.16", "187") == null)
+    t("parseCard: 시간당 보상 못 읽으면 hourly=null 유지", E.parseCard("R Lv.16 50%", "") == CrumbsBotEngine.CardInfo(3, 16, 50, null))
+
+    // ---- 5. 슬롯 4/4 읽기 · 가장 약한 슬롯 ----
+    val slots1 = E.parseSlots("점령 중인 포탈 4/4\nR\nLv.16\n50%\nU\nLv.17\n88%\nU\nLv.16\n92%\nSSR\nLv.20\n17%")
+    val slotsWant = listOf(
+        CrumbsBotEngine.PortalInfo(3, 16, 50),
+        CrumbsBotEngine.PortalInfo(2, 17, 88),
+        CrumbsBotEngine.PortalInfo(2, 16, 92),
+        CrumbsBotEngine.PortalInfo(5, 20, 17)
+    )
+    t("parseSlots: 방금 얻은 예시 4개", slots1 == slotsWant)
+    t("parseSlots: 세로 읽기(등급→레벨→%)도 4개", E.parseSlots("R U U SSR\nLv.16 Lv.17 Lv.16 Lv.20\n50% 88% 92% 17%") == slotsWant)
+    t("parseSlots: 한 줄 'R Lv.16 50% U Lv.17 88% U Lv.16 92% SSR Lv.20 17%'", E.parseSlots("R Lv.16 50% U Lv.17 88% U Lv.16 92% SSR Lv.20 17%") == slotsWant)
+    t("parseSlots: 빈 글자 → 빈 목록", E.parseSlots("").isEmpty())
+    t("weakestSlotIndex: R16 50 / U17 88 / U16 92 / SSR20 17 → 2번째(U Lv.17 88%)", E.weakestSlotIndex(slotsWant) == 1)
+    t("weakestSlotIndex: 같은 등급이면 남은 % 낮은 쪽이 약함",
+        E.weakestSlotIndex(listOf(CrumbsBotEngine.PortalInfo(2, 20, 80), CrumbsBotEngine.PortalInfo(2, 5, 30))) == 1)
+    t("weakestSlotIndex: 등급이 다르면 등급 낮은 쪽이 약함",
+        E.weakestSlotIndex(listOf(CrumbsBotEngine.PortalInfo(3, 16, 10), CrumbsBotEngine.PortalInfo(2, 1, 99))) == 1)
+    t("weakestSlotIndex: 같으면 레벨 낮은 쪽",
+        E.weakestSlotIndex(listOf(CrumbsBotEngine.PortalInfo(2, 20, 50), CrumbsBotEngine.PortalInfo(2, 7, 50))) == 1)
+    val leftParsed = left ?: CrumbsBotEngine.CardInfo(0, 0, 0, null)
+    t("slotMatchesCard: 왼쪽 카드와 같은 슬롯", E.slotMatchesCard(slotsWant[0], leftParsed) && !E.slotMatchesCard(slotsWant[1], leftParsed))
+
+    // ---- 6. 공격 판단 ----
+    t("shouldAttack: 나 289.19M >= 적 101.02M · 1시간 → 공격", E.shouldAttack(289.19e6, 101.02e6, 1.0, 4))
+    t("shouldAttack: 나 101.02M < 적 289.19M · 1시간 < 4시간 → 공격 안 함", !E.shouldAttack(101.02e6, 289.19e6, 1.0, 4))
+    t("shouldAttack: 적이 세도 4시간 == 기준 4 → 공격", E.shouldAttack(289.19e6, 500e6, 4.0, 4))
+    t("shouldAttack: 3.9시간 < 기준 4 → 공격 안 함", !E.shouldAttack(289.19e6, 500e6, 3.9, 4))
+    t("shouldAttack: 기준 6시간 경계 (5.9 no / 6 yes)", !E.shouldAttack(1e6, 9e6, 5.9, 6) && E.shouldAttack(1e6, 9e6, 6.0, 6))
+    t("shouldAttack: 기준 8시간 경계 (7.9 no / 8 yes)", !E.shouldAttack(1e6, 9e6, 7.9, 8) && E.shouldAttack(1e6, 9e6, 8.0, 8))
+    t("shouldAttack: 기준 0(공격 안 함) → 적이 세면 999시간도 안 함", !E.shouldAttack(1e6, 9e6, 999.0, 0))
+    t("shouldAttack: 기준 0 이어도 내가 세면 공격", E.shouldAttack(9e6, 1e6, 1.0, 0))
+    t("shouldAttack: 누적 시간 글자 없음(null) → 내가 확실히 세도 공격 안 함", !E.shouldAttack(900e6, 100e6, null, 4))
+    t("shouldAttack: 내 투력 못 읽음 → 공격 안 함", !E.shouldAttack(null, 100e6, 5.0, 4))
+    t("shouldAttack: 적 투력 못 읽음 → 공격 안 함", !E.shouldAttack(200e6, null, 5.0, 4))
+    t("shouldAttack: 투력 같으면 공격", E.shouldAttack(100e6, 100e6, 1.0, 8))
+
+    // ---- 7. 교체 / 넘어가기 (등급 C<U<R<SR<SSR) ----
+    val newU = CrumbsBotEngine.CardInfo(2, 18, 79, 188)
+    t("shouldReplace: 새 U vs 지금 R → U(2) < R(3) 등급이 낮아 넘어가기", !E.shouldReplace(newU, CrumbsBotEngine.CardInfo(3, 16, 50, 187)))
+    t("shouldReplace: 새 R vs 지금 U → 등급이 높아 교체", E.shouldReplace(CrumbsBotEngine.CardInfo(3, 16, 50, 187), newU))
+    t("shouldReplace: 같은 U · 188 > 187 → 교체", E.shouldReplace(newU, CrumbsBotEngine.CardInfo(2, 17, 88, 187)))
+    t("shouldReplace: 같은 U · 187 < 188 → 넘어가기", !E.shouldReplace(CrumbsBotEngine.CardInfo(2, 17, 88, 187), newU))
+    t("shouldReplace: 같은 U · 같은 188 · 79% > 50% → 교체", E.shouldReplace(newU, CrumbsBotEngine.CardInfo(2, 16, 50, 188)))
+    t("shouldReplace: 같은 U · 같은 188 · 79% < 88% → 넘어가기", !E.shouldReplace(newU, CrumbsBotEngine.CardInfo(2, 16, 88, 188)))
+    t("shouldReplace: 같은 U · 같은 188 · 같은 79% → 넘어가기(엄격 비교)", !E.shouldReplace(newU, CrumbsBotEngine.CardInfo(2, 16, 79, 188)))
+    t("shouldReplace: R vs SSR → 등급 낮아 넘어가기", !E.shouldReplace(CrumbsBotEngine.CardInfo(3, 16, 90, 300), CrumbsBotEngine.CardInfo(5, 20, 17, 50)))
+    t("shouldReplace: SR vs R → 교체", E.shouldReplace(CrumbsBotEngine.CardInfo(4, 1, 1, 1), CrumbsBotEngine.CardInfo(3, 99, 99, 999)))
+    t("shouldReplace: SSR vs SR → 교체", E.shouldReplace(CrumbsBotEngine.CardInfo(5, 1, 1, 1), CrumbsBotEngine.CardInfo(4, 99, 99, 999)))
+    t("shouldReplace: C vs U → 교체, U vs C → 넘어가기", E.shouldReplace(CrumbsBotEngine.CardInfo(2, 1, 1, 1), CrumbsBotEngine.CardInfo(1, 9, 9, 99)) && !E.shouldReplace(CrumbsBotEngine.CardInfo(1, 1, 1, 1), CrumbsBotEngine.CardInfo(2, 9, 9, 99)))
+    t("shouldReplace: 시간당 보상 못 읽으면 남은 % 비교(79>50 교체)", E.shouldReplace(CrumbsBotEngine.CardInfo(2, 18, 79, null), CrumbsBotEngine.CardInfo(2, 16, 50, null)))
+    t("shouldReplace: 시간당 보상 못 읽고 %도 같으면 넘어가기", !E.shouldReplace(CrumbsBotEngine.CardInfo(2, 18, 50, null), CrumbsBotEngine.CardInfo(2, 16, 50, null)))
+    t("shouldReplace: 한쪽만 시간당 보상 있으면 넘어가기(비교 불가)", !E.shouldReplace(CrumbsBotEngine.CardInfo(2, 18, 50, 200), CrumbsBotEngine.CardInfo(2, 16, 50, null)))
+    t("shouldReplace: 시간당 보상 못 읽고 남은 % 낮으면 넘어가기", !E.shouldReplace(CrumbsBotEngine.CardInfo(2, 18, 40, null), CrumbsBotEngine.CardInfo(2, 16, 50, null)))
+
+    // ---- 8. 화면 분류 ----
+    t("classify: 의뢰 지도 → MAP", E.classifyScreen("부스러기 쟁탈전\n의뢰 지도\n11시간 28분 10초 후 갱신 가능\nAuto\n가방\n보상\n미션\n내 점령 포탈 4/4\n정찰 현황 1/4") == CrumbsBotEngine.Screen.MAP)
+    t("classify: 공격 준비 패널 → PREP", E.classifyScreen("Lv.18 포탈\n적닉네임님이 점령 중!\n공격 성공 보상 93 520\n정령 획득 확률! P +18\n남은 보상량 79%\n1시간 누적 보상 112 618 183 19 137\n적닉네임 101.02M P 882\n내닉네임 289.19M P 2,000\n공격하기 8/10\n변경하기\n자동 편성") == CrumbsBotEngine.Screen.PREP)
+    t("classify: 곰젤리 고용실 → HIRE", E.classifyScreen("곰젤리 고용실\n최대 고용 수 : 50/50\n엘리트 곰젤리\n고용하기\n2M 48K/20") == CrumbsBotEngine.Screen.HIRE)
+    t("classify: 봉인 포탈 패널 → LOCKED_PANEL", E.classifyScreen("부스러기 쟁탈전\n의뢰 지도\nLv.16 봉인 포탈\n점령한 지 43분 49초\n남은 보상량 · 21시간 13분 남음\n92%\n봉인 풀기\n정령 포기") == CrumbsBotEngine.Screen.LOCKED_PANEL)
+    t("classify: 봉인 해제 팝업 → UNLOCK_POPUP", E.classifyScreen("봉인 해제\n얼마나 탈탈지는 누를 때마다 달라요 · 100%가 되면 정령!\n남은 봉인 게이지\n100%\n봉인 풀기\n20") == CrumbsBotEngine.Screen.UNLOCK_POPUP)
+    t("classify: 보상 받기 패널 → PORTAL_PANEL", E.classifyScreen("부스러기 쟁탈전\n의뢰 지도\nLv.16 포탈\n점령한 지 43분 57초\n남은 보상량 · 21시간 13분 남음\n92%\n보상 받기\n정령 포기") == CrumbsBotEngine.Screen.PORTAL_PANEL)
+    t("classify: 포탈 공격 성공! → SUCCESS_PANEL", E.classifyScreen("포탈 공격 성공!\n지금 점령 중인 포탈\nR Lv.16 50%\n187\n40\n새로 얻은 포탈\nU Lv.18 79%\n188(+1)\n30(-10)\n점령 중인 포탈 4/4\nR Lv.16 50% U Lv.17 88% U Lv.16 92% SSR Lv.20 17%\n약탈 보상 112 받기\n남은 시간: 2분 54초\n넘어가기\n교체하기") == CrumbsBotEngine.Screen.SUCCESS_PANEL)
+    t("classify: 넘어갈까요? → CONFIRM_POPUP", E.classifyScreen("넘어가면 포탈이 정령되지 않으며, 누적된 보상이 있을 경우 20%만 수령합니다.\n넘어갈까요?\n넘어가기") == CrumbsBotEngine.Screen.CONFIRM_POPUP)
+    t("classify: 교체할까요? → CONFIRM_POPUP", E.classifyScreen("교체하면 지금 점령 중인 포탈이 사라집니다. 교체할까요?") == CrumbsBotEngine.Screen.CONFIRM_POPUP)
+    t("classify: 보상 획득! → REWARD_POPUP", E.classifyScreen("보상 획득!\n37 206 61 6 45") == CrumbsBotEngine.Screen.REWARD_POPUP)
+    t("classify: 채굴 성공! → COLLECT_POPUP", E.classifyScreen("채굴 성공!\n점령한 포탈 1곳에서 보상을 획득했어요.\n획득한 보상") == CrumbsBotEngine.Screen.COLLECT_POPUP)
+    t("classify: 자동 진행 설정 → AUTO_MODAL", E.classifyScreen("자동 진행 설정\n빈 정찰 슬롯을 모두 포탈 정찰에 보냅니다\n현재 조건이 맞지 않습니다.\n빈 정찰 슬롯을 모두 알바 정찰에 보냅니다\n아르바이트 정찰 일괄 보내기") == CrumbsBotEngine.Screen.AUTO_MODAL)
+    t("classify: WIN → BATTLE_RESULT", E.classifyScreen("WIN\n현재 점수 2,000\n공격 보상\n93 520\n퇴근한 곰젤리 1\n화면을 탭하세요\n통계") == CrumbsBotEngine.Screen.BATTLE_RESULT)
+    t("classify: VS 화면 → OTHER", E.classifyScreen("내가 공격합니다\nVS\n내닉네임 289.19M\n적닉네임 101.02M") == CrumbsBotEngine.Screen.OTHER)
+    t("classify: 빈 글자 → OTHER", E.classifyScreen("") == CrumbsBotEngine.Screen.OTHER)
+    t("classify: 뒤에 지도 제목이 섞여도 SUCCESS_PANEL 우선", E.classifyScreen("부스러기 쟁탈전 의뢰 지도\n포탈 공격 성공!\n새로 얻은 포탈") == CrumbsBotEngine.Screen.SUCCESS_PANEL)
+
+    // ---- 9. 지도 HUD / 배지 / 고용 / 티켓 ----
+    t("parseScoutCount: 정찰 현황 1/4 → 1", E.parseScoutCount("정찰 현황 1/4 (i)") == 1)
+    t("parseScoutCount: 0/4 → 0, 4/4 → 4", E.parseScoutCount("정찰 현황 0/4") == 0 && E.parseScoutCount("정찰 현황 4/4") == 4)
+    t("parseScoutCount: 내 점령 포탈 4/4 는 정찰 아님 → null", E.parseScoutCount("내 점령 포탈 4/4") == null)
+    t("isMapRefreshReady: '11시간 28분 10초 후 갱신 가능' → false", !E.isMapRefreshReady("11시간 28분 10초 후 갱신 가능"))
+    t("isMapRefreshReady: '지금 갱신 가능!' / '갱신 가능' → true", E.isMapRefreshReady("지금 갱신 가능!") && E.isMapRefreshReady("갱신 가능"))
+    t("isMapRefreshReady: 갱신 글자 없음 → false", !E.isMapRefreshReady("Auto 가방 보상 미션"))
+    t("isMapRefreshReady: '3분 후 갱신' → false", !E.isMapRefreshReady("3분 후 갱신"))
+    t("isAttackableBadgeText: '공격 가능!' → true", E.isAttackableBadgeText("공격 가능!") && E.isAttackableBadgeText("공격가능"))
+    t("isAttackableBadgeText: '점령 완료!' / '정령 완료!' → false", !E.isAttackableBadgeText("점령 완료!") && !E.isAttackableBadgeText("정령 완료!"))
+    t("isAttackableBadgeText: 빈 글자 → false", !E.isAttackableBadgeText(""))
+    t("isHireMaxed: '최대 고용 수 : 50/50' → true", E.isHireMaxed("곰젤리 고용실\n최대 고용 수 : 50/50"))
+    t("isHireMaxed: '최대 고용 수 : 10/50' → false", !E.isHireMaxed("최대 고용 수 : 10/50"))
+    t("isHireMaxed: '더 이상 고용할 수 없습니다.' → true", E.isHireMaxed("더 이상 고용할 수 없습니다."))
+    t("isHireMaxed: 고용실 아님 → false", !E.isHireMaxed("Lv.18 포탈\n공격하기 8/10"))
+    t("parseUnlockPercent: 100% / 17% / 0%", E.parseUnlockPercent("100%") == 100 && E.parseUnlockPercent("17%") == 17 && E.parseUnlockPercent("0%") == 0)
+    t("parseUnlockPercent: % 없음 → null", E.parseUnlockPercent("남은 봉인 게이지") == null)
+    t("parseTickets: '공격하기\\n8/10' → 8, 11/10 → 11, 0/10 → 0", E.parseTickets("공격하기\n8/10") == 8 && E.parseTickets("11/10") == 11 && E.parseTickets("0/10") == 0)
+    t("parseTickets: 횟수 없음 → null", E.parseTickets("공격하기") == null)
+
+    // ---- 10. 문구 포맷 ----
+    t("describeTier: 1..5 → C/U/R/SR/SSR", E.describeTier(1) == "C" && E.describeTier(2) == "U" && E.describeTier(3) == "R" && E.describeTier(4) == "SR" && E.describeTier(5) == "SSR")
+    t("describeCard: 'U Lv.18 79% 188/h'", E.describeCard(newU) == "U Lv.18 79% 188/h")
+    t("describeCard: 분당 보상 없음", E.describeCard(CrumbsBotEngine.CardInfo(3, 16, 50, null)) == "R Lv.16 50%")
+    t("formatHours: 1.0 → '1시간', 0.5 → '0.5시간'", E.formatHours(1.0) == "1시간" && E.formatHours(0.5) == "0.5시간")
+
+    println()
+    println("CrumbsBotEngine tests: passed=$passed failed=$failed")
+    if (failed > 0) System.exit(1)
+}

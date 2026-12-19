@@ -52,4 +52,17 @@
     <string name="crumbs_sequence_busy">다른 동작 실행 중 · 잠시 후 다시</string>
     <string name="crumbs_tap_failed">터치를 실행하지 못했어요</string>
     <string name="crumbs_status_need_capture">먼저 2단계 화면 인식을 시작해 주세요</string>
+
+    <!-- 부스러기 쟁탈전 밤새 풀자동 (v4) -->
+    <string name="crumbs_full_card_title">부스러기 쟁탈전 밤새 풀자동 (v4 · 기본 꺼짐)</string>
+    <string name="crumbs_full_switch">밤새 풀자동 켜기 (의뢰 지도에서 수거·봉인 해제·공격·교체)</string>
+    <string name="crumbs_full_strong_label">강한 상대 공격 기준 (시간)</string>
+    <string name="crumbs_full_hire_switch">공격 전 곰젤리 최대 고용</string>
+    <string name="crumbs_full_unlock_switch">자물쇠 봉인 포탈 자동 해제</string>
+    <string name="crumbs_full_replace_switch">승리 시 더 좋은 포탈 자동 교체</string>
+    <string name="crumbs_full_refresh_switch">12시간 새로고침 &amp; 자동 정찰</string>
+    <string name="crumbs_full_status_default">최근 상태: 대기 중</string>
+    <string name="btn_crumbs_unlock_test">봉인 해제 1회 테스트</string>
+    <string name="btn_crumbs_full_stop">즉시 중지</string>
+    <string name="crumbs_full_card_help">부스러기 쟁탈전 → 의뢰 지도 화면을 열어 둔 채로 밤새 두면, ① 내 포탈 4곳 수거(+봉인 포탈 해제·보상 받기) ② 12시간 갱신이 되면 지도 새로고침, 정찰 현황이 4/4 미만이면 알바 정찰 보내기 ③ 지도의 \'공격 가능!\' 배지를 찾아 공격 준비 패널을 읽고 ④ 누적 보상 시간이 없으면 넘기고, 내 투력이 상대 이상이거나 누적 시간이 기준(기본 4시간) 이상일 때만 곰젤리를 최대 고용한 뒤 공격 ⑤ \'포탈 공격 성공!\' 에서 새 포탈이 등급·시간당 보상·남은 보상% 로 더 좋을 때만 가장 약한 슬롯과 교체하고 아니면 넘어가요. 접근성 서비스와 화면 인식(2단계)이 켜져 있어야 해요. 기존 \'쟁탈전 수거\'는 풀자동이 켜진 동안 쉬어요.</string>
 </resources>

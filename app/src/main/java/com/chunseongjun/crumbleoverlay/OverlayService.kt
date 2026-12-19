@@ -49,6 +49,8 @@ class OverlayService : Service() {
         const val ACTION_START = "com.chunseongjun.crumbleoverlay.action.START"
         const val ACTION_STOP = "com.chunseongjun.crumbleoverlay.action.STOP"
         const val ACTION_CRUMBS_TEST = "com.chunseongjun.crumbleoverlay.action.CRUMBS_TEST"
+        const val ACTION_CRUMBS_FULL_TEST = "com.chunseongjun.crumbleoverlay.action.CRUMBS_FULL_TEST"
+        const val ACTION_CRUMBS_FULL_STOP = "com.chunseongjun.crumbleoverlay.action.CRUMBS_FULL_STOP"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
 
@@ -142,6 +144,98 @@ class OverlayService : Service() {
         private const val CRUMBS_TICK_MS = 15000L         // 주기 확인 간격(15초)
         private const val CRUMBS_GUARD_KEYWORDS = "부스러기,의뢰,쟁탈전"
         private const val CRUMBS_POPUP_KEYWORDS = "채굴,성공,획득한,보상"
+
+        // -----------------------------------------------------------------
+        // 부스러기 쟁탈전 밤새 풀자동 (v4 · 기본 OFF)
+        //   의뢰 지도 화면에서 반복:
+        //    ① 내 포탈 4곳 수거 + 봉인 포탈 해제 + 보상 받기
+        //    ② 12시간 새로고침 · 정찰 현황 < 4/4 이면 알바 정찰 보내기
+        //    ③ "공격 가능!" 주황 배지 색/모양 스캔 → 배지 글자 OCR → 공격 준비 패널
+        //    ④ 누적 보상 시간(없으면 공격 안 함) · 투력 비교 → (곰젤리 고용) → 공격 → WIN
+        //    ⑤ 포탈 공격 성공!: 지금 점령 중인 포탈 vs 새로 얻은 포탈 비교 → 교체 / 넘어가기
+        //
+        //  * 실측 근거: 955x2048 스크린샷(photo1~4) · 480x1031 영상 프레임(attack/unlock)
+        //  * 패널/모달은 모두 아래에 붙어 있어 y = H - (아래비율)*W 로 계산한다.
+        // -----------------------------------------------------------------
+        // 화면 전체 판별 OCR 박스 (위에서부터 0.19W ~ 아래에서 0.025W)
+        private const val FA_PROBE_X0 = 0.02
+        private const val FA_PROBE_X1 = 0.98
+        private const val FA_PROBE_Y0 = 0.19
+        private const val FA_PROBE_FROM_BOTTOM = 0.025
+        // 공격 준비 패널 안내 줄 (공격 성공 보상 / 정령 획득 확률 / 1시간 누적 보상 / 남은 보상량)
+        private const val FA_INFO_X0 = 0.02
+        private const val FA_INFO_X1 = 0.98
+        private const val FA_INFO_FROM_BOTTOM_TOP = 1.21
+        private const val FA_INFO_FROM_BOTTOM_BOTTOM = 0.92
+        // 공격 준비 패널: 위(분홍) 줄 = 상대 투력. 닉네임은 읽지 않고 화면 위치(줄)로만 구분한다.
+        private const val FA_ENEMY_X0 = 0.04
+        private const val FA_ENEMY_X1 = 0.60
+        private const val FA_ENEMY_FROM_BOTTOM_TOP = 0.885
+        private const val FA_ENEMY_FROM_BOTTOM_BOTTOM = 0.755
+        // 공격 준비 패널: 아래(하늘) 줄 = 내 투력. 닉네임·계정값과 무관하게 위치로만 구분한다.
+        private const val FA_MY_X0 = 0.04
+        private const val FA_MY_X1 = 0.60
+        private const val FA_MY_FROM_BOTTOM_TOP = 0.48
+        private const val FA_MY_FROM_BOTTOM_BOTTOM = 0.325
+        // 공격 준비 패널: 공격하기 버튼 + 남은 횟수 (8/10)
+        private const val FA_TICKET_X0 = 0.30
+        private const val FA_TICKET_X1 = 0.65
+        private const val FA_TICKET_FROM_BOTTOM_TOP = 0.27
+        private const val FA_TICKET_FROM_BOTTOM_BOTTOM = 0.19
+        // 지도 왼쪽 아래 묶음 (갱신 타이머 + 새로고침/Auto 버튼 + 점령 포탈/정찰 현황)
+        private const val FA_MAPUTIL_X0 = 0.0
+        private const val FA_MAPUTIL_X1 = 0.42
+        private const val FA_MAPUTIL_FROM_BOTTOM_TOP = 0.555
+        private const val FA_MAPUTIL_FROM_BOTTOM_BOTTOM = 0.225
+        // 봉인 해제 팝업 가운데 남은 게이지 % 글자 (좌우 -25% 증감 배지 제외)
+        private const val FA_UNLOCK_PCT_X0 = 0.40
+        private const val FA_UNLOCK_PCT_X1 = 0.60
+        private const val FA_UNLOCK_PCT_FROM_BOTTOM_TOP = 0.59
+        private const val FA_UNLOCK_PCT_FROM_BOTTOM_BOTTOM = 0.445
+        // 포탈 공격 성공! 패널: 왼쪽 카드(지금 점령 중인 포탈) · 오른쪽 카드(새로 얻은 포탈)
+        private const val FA_SUCCESS_LEFT_X0 = 0.10
+        private const val FA_SUCCESS_LEFT_X1 = 0.45
+        private const val FA_SUCCESS_RIGHT_X0 = 0.50
+        private const val FA_SUCCESS_RIGHT_X1 = 0.90
+        private const val FA_SUCCESS_TOP_FROM_BOTTOM_TOP = 1.62
+        private const val FA_SUCCESS_TOP_FROM_BOTTOM_BOTTOM = 1.306
+        private const val FA_SUCCESS_MID_FROM_BOTTOM_TOP = 1.265
+        private const val FA_SUCCESS_MID_FROM_BOTTOM_BOTTOM = 1.139
+        // 포탈 공격 성공! 패널: 점령 중인 포탈 4/4 슬롯 줄
+        private const val FA_SUCCESS_SLOTS_X0 = 0.06
+        private const val FA_SUCCESS_SLOTS_X1 = 0.94
+        private const val FA_SUCCESS_SLOTS_FROM_BOTTOM_TOP = 1.06
+        private const val FA_SUCCESS_SLOTS_FROM_BOTTOM_BOTTOM = 0.79
+        // "공격 가능!" 배지 스캔: 지도 영역(위에서부터 0.58W ~ 1.70W) · 색/모양 기준(모두 W 비율)
+        private const val FA_BADGE_Y0 = 0.58
+        private const val FA_BADGE_Y1 = 1.70
+        private const val FA_BADGE_MIN_W = 0.035
+        private const val FA_BADGE_MAX_W = 0.135
+        private const val FA_BADGE_MIN_H = 0.014
+        private const val FA_BADGE_MAX_H = 0.046
+        private const val FA_BADGE_MIN_ASPECT = 1.8
+        private const val FA_BADGE_MAX_ASPECT = 5.5
+        private const val FA_BADGE_MIN_FILL = 0.40
+        private const val FA_BADGE_MIN_CREAM = 0.012
+        private const val FA_BADGE_MAX_CANDIDATES = 10
+        // 타이밍(ms)
+        private const val FA_TICK_MS = 5000L
+        private const val FA_INTERVAL_MS = 12000L
+        private const val FA_AFTER_TAP_MS = 900L
+        private const val FA_NEXT_SLOT_MS = 250L
+        private const val FA_AFTER_CLOSE_MS = 650L
+        private const val FA_POPUP_SETTLE_MS = 900L
+        private const val FA_UNLOCK_TAP_GAP_MS = 650L
+        private const val FA_UNLOCK_DONE_WAIT_MS = 1100L
+        private const val FA_UNLOCK_MAX_TAPS = 15
+        private const val FA_HIRE_MAX_TAPS = 6
+        private const val FA_HIRE_TAP_GAP_MS = 550L
+        private const val FA_BATTLE_POLL_MS = 2500L
+        private const val FA_BATTLE_MAX_POLLS = 36
+        private const val FA_SUCCESS_POLL_MS = 1200L
+        private const val FA_SUCCESS_MAX_POLLS = 10
+        private const val FA_ATTACK_PAUSE_MS = 30 * 60 * 1000L
+        private const val FA_MAX_ATTACKS_PER_PASS = 8
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -192,6 +286,76 @@ class OverlayService : Service() {
     private var crumbsCollected = 0
     private var lastCrumbsAttemptAt = 0L
 
+    // ---- 부스러기 쟁탈전 밤새 풀자동 (v4) 상태 (메인 스레드에서만 읽고 쓴다) ----
+    private enum class FaState {
+        IDLE,
+        MAP_START,
+        SLOT_AFTER_TAP,
+        UNLOCK_OPEN,
+        UNLOCK_TICK,
+        PANEL_AFTER_UNLOCK,
+        PANEL_AFTER_COLLECT,
+        PANEL_CLOSE_WAIT,
+        UTIL_START,
+        UTIL_AFTER_REFRESH,
+        UTIL_AUTO_MODAL,
+        UTIL_SCOUT_SENT,
+        UTIL_SCOUT_CLOSED,
+        ATTACK_SCAN,
+        CAND_CONTINUE,
+        PREP_WAIT,
+        HIRE_OPEN,
+        HIRE_TICK,
+        HIRE_CLOSED,
+        BATTLE_WAIT,
+        SUCCESS_WAIT,
+        SUCCESS_READ,
+        SUCCESS_CONFIRM,
+        REWARD_WAIT,
+        DONE_CHECK,
+        RECOVER
+    }
+
+    private class FaBadge(val cx: Int, val cy: Int, val bitmap: Bitmap?)
+
+    private var fullAutoRunning = false
+    private var fullAutoManual = false
+    private var fullAutoGen = 0
+    private var faState = FaState.IDLE
+    private var faSlot = 0
+    private var faCandidates: List<FaBadge> = emptyList()
+    private var faCandIndex = 0
+    private var faHireTaps = 0
+    private var faUnlockTaps = 0
+    private var faUnlockMiss = 0
+    private var faPercentMiss = 0
+    private var faBattlePolls = 0
+    private var faSuccessPolls = 0
+    private var faRetries = 0
+    private var faAttacksThisPass = 0
+    private var faLastAttemptAt = 0L
+    private var faAttackPausedUntil = 0L
+    private var faRefreshTried = false
+    private var faScoutTried = false
+    private var faPendingButton = ""
+    private var faReselected = false
+    private var faWeakIdx = -1
+    private var faHours: Double? = null
+    private var faEnemyPower: Double? = null
+    private var faMyPower: Double? = null
+    private var faTickets: Int? = null
+    private var faNewCard: CrumbsBotEngine.CardInfo? = null
+    private var faCurCard: CrumbsBotEngine.CardInfo? = null
+    private var faSlots: List<CrumbsBotEngine.PortalInfo> = emptyList()
+    private var faLeftTopText = ""
+    private var faLeftMidText = ""
+    private var faRightTopText = ""
+    private var faRightMidText = ""
+    private var cntCollected = 0
+    private var cntUnlocked = 0
+    private var cntAttacked = 0
+    private var cntSkipped = 0
+
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
             Log.i(TAG, "MediaProjection stopped")
@@ -209,6 +373,16 @@ class OverlayService : Service() {
             refreshOverlay()
         } else if (key == Prefs.KEY_CRUMBS_AUTO_COLLECT || key == Prefs.KEY_CRUMBS_INTERVAL_MIN ||
             key == Prefs.KEY_LAST_CRUMBS_COLLECT
+        ) {
+            refreshOverlay()
+        } else if (key == Prefs.KEY_CRUMBS_FULL_AUTO) {
+            if (!Prefs.isCrumbsFullAutoEnabled(prefs) && fullAutoRunning) {
+                stopFullAuto("스위치 꺼짐")
+            }
+            refreshOverlay()
+        } else if (key == Prefs.KEY_CRUMBS_FULL_STATUS || key == Prefs.KEY_CRUMBS_STRONG_HOURS ||
+            key == Prefs.KEY_CRUMBS_AUTO_HIRE || key == Prefs.KEY_CRUMBS_AUTO_UNLOCK ||
+            key == Prefs.KEY_CRUMBS_AUTO_REPLACE || key == Prefs.KEY_CRUMBS_AUTO_REFRESH
         ) {
             refreshOverlay()
         }
@@ -275,6 +449,13 @@ class OverlayService : Service() {
             prefs.edit().putBoolean(Prefs.KEY_CRUMBS_AUTO_COLLECT, next).apply()
             refreshOverlay()
         }
+
+        override fun onCrumbsFullToggle() {
+            val next = !Prefs.isCrumbsFullAutoEnabled(prefs)
+            prefs.edit().putBoolean(Prefs.KEY_CRUMBS_FULL_AUTO, next).apply()
+            if (!next) stopFullAuto("오버레이에서 끔")
+            refreshOverlay()
+        }
     }
 
     private val captureRunnable = object : Runnable {
@@ -299,6 +480,19 @@ class OverlayService : Service() {
                 Log.w(TAG, "crumbs tick failed", t)
             }
             if (running) mainHandler.postDelayed(this, CRUMBS_TICK_MS)
+        }
+    }
+
+    /** 5초마다 밤새 풀자동(v4)이 시작할 때가 됐는지 확인한다. */
+    private val fullAutoTickRunnable = object : Runnable {
+        override fun run() {
+            if (!running) return
+            try {
+                maybeAutoFullAuto()
+            } catch (t: Throwable) {
+                Log.w(TAG, "full auto tick failed", t)
+            }
+            if (running) mainHandler.postDelayed(this, FA_TICK_MS)
         }
     }
 
@@ -330,6 +524,18 @@ class OverlayService : Service() {
                     setStatus(getString(R.string.crumbs_status_need_capture))
                     stopSelf()
                 }
+                return START_NOT_STICKY
+            }
+            ACTION_CRUMBS_FULL_TEST -> {
+                if (running) {
+                    mainHandler.post { startFullAutoPass(true) }
+                } else {
+                    setStatus(getString(R.string.crumbs_status_need_capture))
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_CRUMBS_FULL_STOP -> {
+                mainHandler.post { stopFullAuto("앱에서 즉시 중지") }
                 return START_NOT_STICKY
             }
             ACTION_START -> {
@@ -518,11 +724,18 @@ class OverlayService : Service() {
         crumbsCollected = 0
         lastCrumbsAttemptAt = 0L
         crumbsGen++
+        fullAutoRunning = false
+        faState = FaState.IDLE
+        faLastAttemptAt = 0L
+        faAttackPausedUntil = 0L
+        fullAutoGen++
+        faClearCandidates()
         prefs.edit().putBoolean(Prefs.KEY_RUNNING, true).apply()
         setStatus("")
         refreshOverlay()
         worker.post(captureRunnable)
         mainHandler.postDelayed(crumbsTickRunnable, CRUMBS_TICK_MS)
+        mainHandler.postDelayed(fullAutoTickRunnable, FA_TICK_MS)
     }
 
     private fun dpOf(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -536,11 +749,16 @@ class OverlayService : Service() {
         noBossStreak = 0
         lastBossMoveAt = 0L
         val wasCrumbs = crumbsRunning
+        val wasFull = fullAutoRunning
         crumbsRunning = false
         crumbsSlot = 1
         crumbsCollected = 0
-        // 시퀀스 잠금이 남아 있지 않게 푼다 (수거 중이었을 때만 접근성 서비스 잠금도 풀어 준다)
-        if (wasCrumbs) AutoMoveAccessibilityService.endSequence()
+        fullAutoRunning = false
+        fullAutoGen++
+        faClearCandidates()
+        faState = FaState.IDLE
+        // 시퀀스 잠금이 남아 있지 않게 푼다 (수거/풀자동 중이었을 때만 접근성 서비스 잠금도 풀어 준다)
+        if (wasCrumbs || wasFull) AutoMoveAccessibilityService.endSequence()
         crumbsGen++
         workerHandler?.removeCallbacksAndMessages(null)
         workerHandler = null
@@ -890,7 +1108,7 @@ class OverlayService : Service() {
             Log.i(TAG, "boss action skipped: accessibility service not connected")
             return
         }
-        if (crumbsRunning || AutoMoveAccessibilityService.isSwitchSequenceRunning()) {
+        if (crumbsRunning || fullAutoRunning || AutoMoveAccessibilityService.isSwitchSequenceRunning()) {
             Log.i(TAG, "boss action skipped: another sequence running")
             return
         }
@@ -1064,6 +1282,8 @@ class OverlayService : Service() {
     /** 15초 틱: 기능이 켜져 있고 간격이 지났으면 수거 시퀀스를 시작한다. */
     private fun maybeAutoCrumbs() {
         if (!running || crumbsRunning) return
+        // 밤새 풀자동(v4)이 켜져 있으면 그쪽이 수거를 포함하므로 v3 타이머는 쉰다
+        if (Prefs.isCrumbsFullAutoEnabled(prefs) || fullAutoRunning) return
         if (!Prefs.isCrumbsAutoCollectEnabled(prefs)) return
         if (!AutoMoveAccessibilityService.isRunning()) return
         val now = System.currentTimeMillis()
@@ -1289,6 +1509,16 @@ class OverlayService : Service() {
      * 화면이 그대로라 새 프레임이 아직 없으면 짧게 몇 번 다시 기다린다.
      */
     private fun captureBandNow(x0: Int, y0: Int, x1: Int, y1: Int, callback: (Bitmap?) -> Unit) {
+        captureRegionNow(x0, y0, x1, y1, 2, callback)
+    }
+
+    /**
+     * 화면을 지금 한 번 캡처해서 (x0,y0)-(x1,y1) 영역만 꺼낸다.
+     * scale >= 2 면 2배로 키워서 돌려준다 (작은 글씨 OCR 용).
+     * 정규 캡처 루프와 같은 작업 스레드에서 차례대로 실행되며,
+     * 화면이 그대로라 새 프레임이 아직 없으면 짧게 몇 번 다시 기다린다.
+     */
+    private fun captureRegionNow(x0: Int, y0: Int, x1: Int, y1: Int, scale: Int, callback: (Bitmap?) -> Unit) {
         val worker = workerHandler
         if (worker == null) {
             mainHandler.post { callback(null) }
@@ -1298,20 +1528,20 @@ class OverlayService : Service() {
             var out: Bitmap? = null
             val reader = imageReader
             if (reader != null && running) {
-                for (attempt in 0 until 8) {
+                for (attempt in 0 until 10) {
                     if (!running) break
                     val image: Image? = try {
                         reader.acquireLatestImage()
                     } catch (t: Throwable) {
-                        Log.w(TAG, "crumbs acquireLatestImage failed", t)
+                        Log.w(TAG, "capture acquireLatestImage failed", t)
                         null
                     }
                     if (image != null) {
                         try {
                             val crop = cropBand(image, x0, y0, x1, y1)
-                            if (crop != null) out = upscale2x(crop)
+                            if (crop != null) out = if (scale >= 2) upscale2x(crop) else crop
                         } catch (t: Throwable) {
-                            Log.w(TAG, "crumbs crop failed", t)
+                            Log.w(TAG, "capture region crop failed", t)
                         } finally {
                             try {
                                 image.close()
@@ -1329,6 +1559,1782 @@ class OverlayService : Service() {
             }
             val result = out
             mainHandler.post { callback(result) }
+        }
+    }
+
+    /** OCR 정확도를 높이기 위해 배율만큼 키운다 (up-4x 등). */
+    private fun upscaleFactor(src: Bitmap, factor: Int): Bitmap {
+        val w = src.width * factor
+        val h = src.height * factor
+        val out = Bitmap.createScaledBitmap(src, w, h, true)
+        if (out !== src) src.recycle()
+        return out
+    }
+
+    // ---------------------------------------------------------------------
+    // 부스러기 쟁탈전 밤새 풀자동 (v4)
+    //   의뢰 지도에서 반복: ① 내 포탈 4곳 수거(+봉인 해제·보상 받기)
+    //   ② 12시간 새로고침·자동 정찰 ③ "공격 가능!" 배지 스캔 → 공격 준비 패널 OCR
+    //   ④ 누적 보상 시간 확인 → 투력 비교 → (곰젤리 고용) → 공격 → WIN → 포탈 공격 성공!
+    //   ⑤ 등급·시간당 보상·남은 % 비교 → 교체/넘어가기 → 보상 획득! 닫기
+    // 모든 지연/캡처 콜백은 세대 토큰(gen)이 살아 있을 때만 이어 간다.
+    // ---------------------------------------------------------------------
+
+    private fun faIsActive(gen: Int): Boolean = fullAutoRunning && gen == fullAutoGen
+
+    private fun faStatusLine(message: String): String {
+        val time = SimpleDateFormat("HH:mm", Locale.KOREA).format(Date(System.currentTimeMillis()))
+        return "수거 " + cntCollected + " / 해제 " + cntUnlocked + " / 공격 " + cntAttacked +
+            " / 스킵 " + cntSkipped + " · " + time + " " + message
+    }
+
+    private fun faSetStatus(message: String) {
+        try {
+            Prefs.setCrumbsFullStatus(prefs, faStatusLine(message))
+        } catch (_: Throwable) {
+        }
+        refreshOverlay()
+    }
+
+    private fun faClearCandidates() {
+        for (b in faCandidates) {
+            try {
+                b.bitmap?.recycle()
+            } catch (_: Throwable) {
+            }
+        }
+        faCandidates = emptyList()
+        faCandIndex = 0
+    }
+
+    private fun faPost(gen: Int, delayMs: Long, block: () -> Unit) {
+        if (!faIsActive(gen)) return
+        mainHandler.postDelayed({
+            if (faIsActive(gen)) block()
+        }, delayMs)
+    }
+
+    /** 테스트 버튼(앱 화면)에서도 쓰는 지연 탭. 실행하지 못하면 끝낸다. */
+    private fun faTapPoint(pt: Point, gen: Int): Boolean {
+        if (!faIsActive(gen)) return false
+        val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+        if (!ok) faFinish(getString(R.string.crumbs_tap_failed))
+        return ok
+    }
+
+    /** 6초 틱: 풀자동이 켜져 있고 접근성·화면 인식이 준비돼 있으면 한 바퀴 시작 */
+    private fun maybeAutoFullAuto() {
+        if (!running || fullAutoRunning) return
+        if (!Prefs.isCrumbsFullAutoEnabled(prefs)) return
+        if (!AutoMoveAccessibilityService.isRunning()) return
+        val now = System.currentTimeMillis()
+        if (faLastAttemptAt > 0L && now - faLastAttemptAt < FA_INTERVAL_MS) return
+        startFullAutoPass(false)
+    }
+
+    /** 풀자동 한 바퀴 시작 (manual=true 면 마스터 스위치와 상관없이 1회 테스트) */
+    private fun startFullAutoPass(manual: Boolean) {
+        if (!running) {
+            if (manual) setStatus(getString(R.string.crumbs_status_need_capture))
+            return
+        }
+        if (fullAutoRunning) return
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            if (manual) {
+                Prefs.setCrumbsFullStatus(prefs, getString(R.string.crumbs_need_accessibility))
+                refreshOverlay()
+            }
+            return
+        }
+        if (!AutoMoveAccessibilityService.tryBeginSequence()) {
+            Log.i(TAG, "full auto skipped: another sequence running")
+            if (manual) faSetStatus("다른 동작 실행 중 · 잠시 후 다시")
+            return
+        }
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            AutoMoveAccessibilityService.endSequence()
+            return
+        }
+        fullAutoRunning = true
+        fullAutoManual = manual
+        fullAutoGen++
+        val gen = fullAutoGen
+        cntCollected = 0
+        cntUnlocked = 0
+        cntAttacked = 0
+        cntSkipped = 0
+        faSlot = 0
+        faHireTaps = 0
+        faUnlockTaps = 0
+        faUnlockMiss = 0
+        faPercentMiss = 0
+        faBattlePolls = 0
+        faSuccessPolls = 0
+        faRetries = 0
+        faAttacksThisPass = 0
+        faPendingButton = ""
+        faReselected = false
+        faWeakIdx = -1
+        faHours = null
+        faEnemyPower = null
+        faMyPower = null
+        faTickets = null
+        faNewCard = null
+        faCurCard = null
+        faSlots = emptyList()
+        faLeftTopText = ""
+        faLeftMidText = ""
+        faRightTopText = ""
+        faRightMidText = ""
+        faRefreshTried = false
+        faScoutTried = false
+        faClearCandidates()
+        faSetStatus(if (manual) "1회 테스트 시작 · 의뢰 지도 확인" else "풀자동 시작 · 의뢰 지도 확인")
+        faFullProbe(gen, 0, FaState.MAP_START)
+    }
+
+    /** 즉시 중지: 진행 중인 바퀴를 끊고 시퀀스 잠금을 푼다. */
+    private fun stopFullAuto(reason: String) {
+        val wasRunning = fullAutoRunning
+        fullAutoRunning = false
+        fullAutoGen++
+        faState = FaState.IDLE
+        faClearCandidates()
+        if (wasRunning) AutoMoveAccessibilityService.endSequence()
+        faLastAttemptAt = System.currentTimeMillis()
+        try {
+            Prefs.setCrumbsFullStatus(prefs, faStatusLine("중지 (" + reason + ")"))
+        } catch (_: Throwable) {
+        }
+        Log.i(TAG, "full auto stopped: " + reason)
+        refreshOverlay()
+    }
+
+    /** 모든 종료 경로에서 부른다: 잠금 해제 + 카운터 저장 + 상태 갱신. */
+    private fun faFinish(message: String) {
+        if (!fullAutoRunning) return
+        fullAutoRunning = false
+        fullAutoGen++
+        AutoMoveAccessibilityService.endSequence()
+        faClearCandidates()
+        faState = FaState.IDLE
+        faLastAttemptAt = System.currentTimeMillis()
+        try {
+            Prefs.setCrumbsFullStatus(prefs, faStatusLine(message))
+        } catch (_: Throwable) {
+        }
+        Log.i(TAG, "full auto finished: " + faStatusLine(message))
+        refreshOverlay()
+    }
+
+    // ---- 캡처 + OCR 도우미 ----
+
+    private fun faProbeRegion(
+        gen: Int,
+        delayMs: Long,
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+        scale: Int,
+        action: (String) -> Unit
+    ) {
+        if (!faIsActive(gen)) return
+        mainHandler.postDelayed({
+            if (!faIsActive(gen)) return@postDelayed
+            captureRegionNow(x0, y0, x1, y1, scale) { bmp ->
+                if (!faIsActive(gen)) {
+                    bmp?.recycle()
+                    return@captureRegionNow
+                }
+                val rec = recognizer
+                if (bmp == null || rec == null) {
+                    bmp?.recycle()
+                    action("")
+                    return@captureRegionNow
+                }
+                try {
+                    rec.process(InputImage.fromBitmap(bmp, 0))
+                        .addOnSuccessListener { result ->
+                            if (faIsActive(gen)) action(result.text)
+                        }
+                        .addOnFailureListener { e ->
+                            Log.w(TAG, "fa region ocr failed", e)
+                            if (faIsActive(gen)) action("")
+                        }
+                        .addOnCompleteListener { bmp.recycle() }
+                } catch (t: Throwable) {
+                    Log.w(TAG, "fa region ocr start failed", t)
+                    bmp.recycle()
+                    if (faIsActive(gen)) action("")
+                }
+            }
+        }, delayMs)
+    }
+
+    /** (x비율, 아래에서부터 kTop .. kBottom) 사각형을 화면 픽셀 [x0,y0,x1,y1] 로 */
+    private fun faRect(x0: Float, kTop: Float, x1: Float, kBottom: Float): IntArray {
+        val w = screenW.toFloat()
+        val h = screenH.toFloat()
+        return intArrayOf(
+            (x0 * w).toInt(),
+            (h - kTop * w).toInt(),
+            (x1 * w).toInt(),
+            (h - kBottom * w).toInt()
+        )
+    }
+
+    /** 화면 전체(위 0.19W ~ 아래 0.025W)를 OCR 해서 faOnProbe 로 보낸다. */
+    private fun faFullProbe(gen: Int, delayMs: Long, state: FaState) {
+        if (!faIsActive(gen)) return
+        faState = state
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            faFinish("화면 크기 없음")
+            return
+        }
+        val x0 = (FA_PROBE_X0 * w).toInt()
+        val x1 = (FA_PROBE_X1 * w).toInt()
+        val y0 = (FA_PROBE_Y0 * w).toInt()
+        val y1 = (h - FA_PROBE_FROM_BOTTOM * w).toInt()
+        faProbeRegion(gen, delayMs, x0, y0, x1, y1, 1) { text ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            faOnProbe(gen, text)
+        }
+    }
+
+    private fun faOnProbe(gen: Int, text: String) {
+        if (!faIsActive(gen)) return
+        val screen = CrumbsBotEngine.classifyScreen(text)
+        when (faState) {
+            FaState.MAP_START -> faOnMapStart(gen, text, screen)
+            FaState.SLOT_AFTER_TAP -> faOnSlotAfterTap(gen, text, screen)
+            FaState.UNLOCK_OPEN -> faOnUnlockOpen(gen, text, screen)
+            FaState.PANEL_AFTER_UNLOCK -> faOnPanelAfterUnlock(gen, text, screen)
+            FaState.PANEL_AFTER_COLLECT -> faOnPanelAfterCollect(gen, text, screen)
+            FaState.PANEL_CLOSE_WAIT -> faOnPanelCloseWait(gen, text, screen)
+            FaState.UTIL_AFTER_REFRESH -> faOnUtilAfterRefresh(gen, text, screen)
+            FaState.UTIL_AUTO_MODAL -> faOnUtilAutoModal(gen, text, screen)
+            FaState.UTIL_SCOUT_SENT -> faOnUtilScoutSent(gen, text, screen)
+            FaState.UTIL_SCOUT_CLOSED -> faOnUtilScoutClosed(gen, text, screen)
+            FaState.ATTACK_SCAN -> faOnAttackScan(gen, text, screen)
+            FaState.CAND_CONTINUE -> faOnCandContinue(gen, text, screen)
+            FaState.PREP_WAIT -> faOnPrepWait(gen, text, screen)
+            FaState.HIRE_OPEN -> faOnHireOpen(gen, text, screen)
+            FaState.HIRE_TICK -> faOnHireTick(gen, text, screen)
+            FaState.HIRE_CLOSED -> faOnHireClosed(gen, text, screen)
+            FaState.BATTLE_WAIT -> faOnBattleWait(gen, text, screen)
+            FaState.SUCCESS_WAIT -> faOnSuccessWait(gen, text, screen)
+            FaState.SUCCESS_CONFIRM -> faOnSuccessConfirm(gen, text, screen)
+            FaState.REWARD_WAIT -> faOnRewardWait(gen, text, screen)
+            FaState.DONE_CHECK -> faOnDoneCheck(gen, text, screen)
+            else -> faFinish("알 수 없는 상태")
+        }
+    }
+
+    private fun faLooksLikeMapHud(text: String): Boolean =
+        CrumbsBotEngine.containsAny(text, "정찰현황", "갱신가능", "Auto", "가방", "미션")
+
+    private fun faIsCloseableScreen(screen: CrumbsBotEngine.Screen): Boolean = when (screen) {
+        CrumbsBotEngine.Screen.LOCKED_PANEL,
+        CrumbsBotEngine.Screen.PORTAL_PANEL,
+        CrumbsBotEngine.Screen.UNLOCK_POPUP,
+        CrumbsBotEngine.Screen.COLLECT_POPUP,
+        CrumbsBotEngine.Screen.REWARD_POPUP,
+        CrumbsBotEngine.Screen.PREP,
+        CrumbsBotEngine.Screen.HIRE,
+        CrumbsBotEngine.Screen.SUCCESS_PANEL,
+        CrumbsBotEngine.Screen.CONFIRM_POPUP,
+        CrumbsBotEngine.Screen.AUTO_MODAL -> true
+        else -> false
+    }
+
+    /** 아래 가운데 주황 X(닫기)를 탭한 뒤 지정한 상태로 전체 화면을 다시 본다. */
+    private fun faCloseXThen(gen: Int, delayMs: Long, state: FaState) {
+        val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
+        if (!faTapPoint(pt, gen)) return
+        faFullProbe(gen, delayMs, state)
+    }
+
+    /** X 로 닫고 잠깐 뒤 그 메시지로 바퀴를 끝낸다. */
+    private fun faCloseXThenFinish(gen: Int, message: String) {
+        if (!faIsActive(gen)) return
+        val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
+        if (!AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())) {
+            faFinish(getString(R.string.crumbs_tap_failed))
+            return
+        }
+        faPost(gen, FA_AFTER_CLOSE_MS) { faFinish(message) }
+    }
+
+    // ---- ① 의뢰 지도 시작 / 내 포탈 4곳 수거 ----
+
+    private fun faOnMapStart(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.MAP -> {
+                faRetries = 0
+                faBeginSlots(gen)
+            }
+            CrumbsBotEngine.Screen.OTHER -> {
+                if (faRetries < 2) {
+                    faRetries++
+                    faFullProbe(gen, 800, FaState.MAP_START)
+                } else {
+                    faRetries = 0
+                    faFinish("의뢰 지도 아님 · 대기")
+                }
+            }
+            else -> faRecover(gen, screen)
+        }
+    }
+
+    /** 앞선 실행에서 열린 패널/팝업이 남아 있으면 X 로 닫고 지도를 찾는다. */
+    private fun faRecover(gen: Int, screen: CrumbsBotEngine.Screen) {
+        if (screen == CrumbsBotEngine.Screen.BATTLE_RESULT) {
+            val pt = AutoMoveAccessibilityService.advancePoint(screenW.toFloat(), screenH.toFloat())
+            if (!faTapPoint(pt, gen)) return
+            faRetries++
+            if (faRetries > 4) {
+                faRetries = 0
+                faFinish("보스/전투 화면을 넘기지 못했어요")
+                return
+            }
+            faFullProbe(gen, 1300, FaState.MAP_START)
+            return
+        }
+        if (faIsCloseableScreen(screen)) {
+            if (faRetries >= 4) {
+                faRetries = 0
+                faFinish("열린 화면을 닫지 못했어요")
+                return
+            }
+            faRetries++
+            faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.MAP_START)
+            return
+        }
+        if (faRetries < 2) {
+            faRetries++
+            faFullProbe(gen, 900, FaState.MAP_START)
+        } else {
+            faRetries = 0
+            faFinish("의뢰 지도 아님 · 대기")
+        }
+    }
+
+    private fun faBeginSlots(gen: Int) {
+        if (!faIsActive(gen)) return
+        faSlot = 1
+        faRetries = 0
+        faSetStatus("내 포탈 수거 시작")
+        faTapSlotNow(gen)
+    }
+
+    private fun faTapSlotNow(gen: Int) {
+        if (!faIsActive(gen)) return
+        if (faSlot > CRUMBS_MAX_SLOTS) {
+            faAfterSlots(gen)
+            return
+        }
+        val pt = AutoMoveAccessibilityService.crumbsSlotPoint(faSlot, screenW.toFloat(), screenH.toFloat())
+        if (!faTapPoint(pt, gen)) return
+        Log.i(TAG, "full auto: tap slot " + faSlot + " (" + pt.x + "," + pt.y + ")")
+        faFullProbe(gen, FA_AFTER_TAP_MS, FaState.SLOT_AFTER_TAP)
+    }
+
+    private fun faNextSlot(gen: Int, delayMs: Long) {
+        if (!faIsActive(gen)) return
+        faSlot++
+        faRetries = 0
+        faPost(gen, delayMs) { faTapSlotNow(gen) }
+    }
+
+    /** X 를 눌러 팝업/패널을 닫은 뒤, 정말 지도로 돌아왔는지 확인하고 다음 슬롯으로 간다. */
+    private fun faCloseXThenNextSlot(gen: Int) {
+        val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
+        if (!faTapPoint(pt, gen)) return
+        faRetries = 0
+        faFullProbe(gen, FA_AFTER_CLOSE_MS, FaState.PANEL_CLOSE_WAIT)
+    }
+
+    private fun faOnSlotAfterTap(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.COLLECT_POPUP -> {
+                cntCollected++
+                faSetStatus("채굴 성공! 수거 (" + cntCollected + "곳)")
+                faCloseXThenNextSlot(gen)
+            }
+            CrumbsBotEngine.Screen.LOCKED_PANEL -> {
+                if (Prefs.isCrumbsAutoUnlockEnabled(prefs)) faUnlockStart(gen)
+                else faCloseXThenNextSlot(gen)
+            }
+            CrumbsBotEngine.Screen.PORTAL_PANEL -> faPortalCollectStart(gen)
+            CrumbsBotEngine.Screen.REWARD_POPUP -> faCloseXThenNextSlot(gen)
+            CrumbsBotEngine.Screen.MAP -> faNextSlot(gen, FA_NEXT_SLOT_MS)
+            CrumbsBotEngine.Screen.OTHER -> {
+                if (faLooksLikeMapHud(text)) {
+                    faNextSlot(gen, FA_NEXT_SLOT_MS)
+                } else if (faRetries < 1) {
+                    faRetries++
+                    faFullProbe(gen, 600, FaState.SLOT_AFTER_TAP)
+                } else {
+                    faRetries = 0
+                    faNextSlot(gen, FA_NEXT_SLOT_MS)
+                }
+            }
+            else -> faCloseXThenNextSlot(gen)
+        }
+    }
+
+    private fun faOnPanelCloseWait(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when {
+            screen == CrumbsBotEngine.Screen.MAP -> {
+                faRetries = 0
+                faNextSlot(gen, FA_NEXT_SLOT_MS)
+            }
+            faIsCloseableScreen(screen) -> {
+                if (faRetries < 2) {
+                    faRetries++
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.PANEL_CLOSE_WAIT)
+                } else {
+                    faRetries = 0
+                    faNextSlot(gen, FA_NEXT_SLOT_MS)
+                }
+            }
+            screen == CrumbsBotEngine.Screen.BATTLE_RESULT -> {
+                if (faRetries < 2) {
+                    faRetries++
+                    val pt = AutoMoveAccessibilityService.advancePoint(screenW.toFloat(), screenH.toFloat())
+                    if (!faTapPoint(pt, gen)) return
+                    faFullProbe(gen, 1200, FaState.PANEL_CLOSE_WAIT)
+                } else {
+                    faRetries = 0
+                    faNextSlot(gen, FA_NEXT_SLOT_MS)
+                }
+            }
+            else -> {
+                if (faLooksLikeMapHud(text)) {
+                    faRetries = 0
+                    faNextSlot(gen, FA_NEXT_SLOT_MS)
+                } else if (faRetries < 1) {
+                    faRetries++
+                    faFullProbe(gen, 600, FaState.PANEL_CLOSE_WAIT)
+                } else {
+                    faRetries = 0
+                    faNextSlot(gen, FA_NEXT_SLOT_MS)
+                }
+            }
+        }
+    }
+
+    // ---- ② 봉인 풀기 / 보상 받기 ----
+
+    private fun faUnlockStart(gen: Int) {
+        val pt = AutoMoveAccessibilityService.portalActionPoint(screenW.toFloat(), screenH.toFloat())
+        if (!faTapPoint(pt, gen)) return
+        faUnlockTaps = 0
+        faUnlockMiss = 0
+        faPercentMiss = 0
+        faRetries = 0
+        faSetStatus("봉인 풀기 탭")
+        faFullProbe(gen, FA_POPUP_SETTLE_MS, FaState.UNLOCK_OPEN)
+    }
+
+    private fun faOnUnlockOpen(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.UNLOCK_POPUP -> faUnlockTapStep(gen)
+            CrumbsBotEngine.Screen.LOCKED_PANEL -> {
+                if (faRetries < 1) {
+                    faRetries++
+                    faUnlockStart(gen)
+                } else {
+                    faRetries = 0
+                    faCloseXThenNextSlot(gen)
+                }
+            }
+            CrumbsBotEngine.Screen.PORTAL_PANEL -> faPortalCollectStart(gen)
+            CrumbsBotEngine.Screen.COLLECT_POPUP, CrumbsBotEngine.Screen.REWARD_POPUP -> faCloseXThenNextSlot(gen)
+            CrumbsBotEngine.Screen.MAP -> faNextSlot(gen, FA_NEXT_SLOT_MS)
+            else -> faCloseXThenNextSlot(gen)
+        }
+    }
+
+    /** 봉인 해제 팝업의 주황 "봉인 풀기 (20)" 버튼을 한 번 탭하고 % 를 확인한다. */
+    private fun faUnlockTapStep(gen: Int) {
+        if (!faIsActive(gen)) return
+        if (faUnlockTaps >= FA_UNLOCK_MAX_TAPS) {
+            faSetStatus("봉인 해제 상한(" + FA_UNLOCK_MAX_TAPS + "회) · 멈춤")
+            faCloseXThenNextSlot(gen)
+            return
+        }
+        val pt = AutoMoveAccessibilityService.unlockTapPoint(screenW.toFloat(), screenH.toFloat())
+        if (!faTapPoint(pt, gen)) return
+        faUnlockTaps++
+        faProbeUnlockPercent(gen, FA_UNLOCK_TAP_GAP_MS)
+    }
+
+    /** 봉인 해제 팝업 가운데의 남은 게이지 % 글자만 따로 읽는다. */
+    private fun faProbeUnlockPercent(gen: Int, delayMs: Long) {
+        if (!faIsActive(gen)) return
+        faState = FaState.UNLOCK_TICK
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            faFinish("화면 크기 없음")
+            return
+        }
+        val x0 = (FA_UNLOCK_PCT_X0 * w).toInt()
+        val x1 = (FA_UNLOCK_PCT_X1 * w).toInt()
+        val y0 = (h - FA_UNLOCK_PCT_FROM_BOTTOM_TOP * w).toInt()
+        val y1 = (h - FA_UNLOCK_PCT_FROM_BOTTOM_BOTTOM * w).toInt()
+        faProbeRegion(gen, delayMs, x0, y0, x1, y1, 2) { text ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            faOnUnlockTick(gen, text)
+        }
+    }
+
+    private fun faOnUnlockTick(gen: Int, text: String) {
+        if (!faIsActive(gen)) return
+        val pct = CrumbsBotEngine.parseUnlockPercent(text)
+        if (pct == null) {
+            faPercentMiss++
+            if (faPercentMiss <= 2) {
+                faProbeUnlockPercent(gen, 450)
+            } else {
+                faPercentMiss = 0
+                faRetries = 0
+                faFullProbe(gen, 200, FaState.PANEL_AFTER_UNLOCK)
+            }
+            return
+        }
+        faPercentMiss = 0
+        if (pct <= 0) {
+            cntUnlocked++
+            faSetStatus("봉인 해제 완료! (" + cntUnlocked + "개)")
+            faPost(gen, FA_UNLOCK_DONE_WAIT_MS) { faFullProbe(gen, 0, FaState.PANEL_AFTER_UNLOCK) }
+            return
+        }
+        if (faUnlockTaps >= FA_UNLOCK_MAX_TAPS) {
+            faSetStatus("봉인 해제 상한(" + FA_UNLOCK_MAX_TAPS + "회) · 멈춤")
+            faCloseXThenNextSlot(gen)
+            return
+        }
+        faUnlockTapStep(gen)
+    }
+
+    private fun faOnPanelAfterUnlock(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.UNLOCK_POPUP -> {
+                if (faRetries < 2) {
+                    faRetries++
+                    faFullProbe(gen, 700, FaState.PANEL_AFTER_UNLOCK)
+                } else {
+                    faRetries = 0
+                    faCloseXThenNextSlot(gen)
+                }
+            }
+            CrumbsBotEngine.Screen.PORTAL_PANEL -> {
+                faRetries = 0
+                faPortalCollectStart(gen)
+            }
+            CrumbsBotEngine.Screen.LOCKED_PANEL -> {
+                faRetries = 0
+                faCloseXThenNextSlot(gen)
+            }
+            CrumbsBotEngine.Screen.COLLECT_POPUP, CrumbsBotEngine.Screen.REWARD_POPUP -> {
+                faRetries = 0
+                faCloseXThenNextSlot(gen)
+            }
+            CrumbsBotEngine.Screen.MAP -> {
+                faRetries = 0
+                faNextSlot(gen, FA_NEXT_SLOT_MS)
+            }
+            CrumbsBotEngine.Screen.OTHER -> {
+                if (faRetries < 1) {
+                    faRetries++
+                    faFullProbe(gen, 700, FaState.PANEL_AFTER_UNLOCK)
+                } else {
+                    faRetries = 0
+                    faNextSlot(gen, FA_NEXT_SLOT_MS)
+                }
+            }
+            else -> {
+                faRetries = 0
+                faCloseXThenNextSlot(gen)
+            }
+        }
+    }
+
+    private fun faPortalCollectStart(gen: Int) {
+        val pt = AutoMoveAccessibilityService.portalActionPoint(screenW.toFloat(), screenH.toFloat())
+        if (!faTapPoint(pt, gen)) return
+        cntCollected++
+        faSetStatus("포탈 보상 받기 (" + cntCollected + "곳)")
+        faRetries = 0
+        faFullProbe(gen, FA_AFTER_TAP_MS, FaState.PANEL_AFTER_COLLECT)
+    }
+
+    private fun faOnPanelAfterCollect(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.COLLECT_POPUP, CrumbsBotEngine.Screen.REWARD_POPUP -> faCloseXThenNextSlot(gen)
+            CrumbsBotEngine.Screen.PORTAL_PANEL -> faCloseXThenNextSlot(gen)
+            CrumbsBotEngine.Screen.MAP -> faNextSlot(gen, FA_NEXT_SLOT_MS)
+            CrumbsBotEngine.Screen.OTHER -> {
+                if (faLooksLikeMapHud(text)) {
+                    faNextSlot(gen, FA_NEXT_SLOT_MS)
+                } else if (faRetries < 1) {
+                    faRetries++
+                    faFullProbe(gen, 600, FaState.PANEL_AFTER_COLLECT)
+                } else {
+                    faRetries = 0
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.PANEL_CLOSE_WAIT)
+                }
+            }
+            else -> faCloseXThenNextSlot(gen)
+        }
+    }
+
+    // ---- ③ 12시간 새로고침 · 자동 정찰 ----
+
+    private fun faAfterSlots(gen: Int) {
+        if (!faIsActive(gen)) return
+        faSetStatus("수거 완료 · 갱신/정찰 확인")
+        faProbeMapUtil(gen, 250)
+    }
+
+    private fun faProbeMapUtil(gen: Int, delayMs: Long) {
+        if (!faIsActive(gen)) return
+        faState = FaState.UTIL_START
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            faFinish("화면 크기 없음")
+            return
+        }
+        val x0 = (FA_MAPUTIL_X0 * w).toInt()
+        val x1 = (FA_MAPUTIL_X1 * w).toInt()
+        val y0 = (h - FA_MAPUTIL_FROM_BOTTOM_TOP * w).toInt()
+        val y1 = (h - FA_MAPUTIL_FROM_BOTTOM_BOTTOM * w).toInt()
+        faProbeRegion(gen, delayMs, x0, y0, x1, y1, 2) { text ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            faOnMapUtil(gen, text)
+        }
+    }
+
+    private fun faOnMapUtil(gen: Int, text: String) {
+        if (!faIsActive(gen)) return
+        val autoRefresh = Prefs.isCrumbsAutoRefreshEnabled(prefs)
+        val ready = CrumbsBotEngine.isMapRefreshReady(text)
+        if (autoRefresh && ready && !faRefreshTried) {
+            faRefreshTried = true
+            val pt = AutoMoveAccessibilityService.crumbsRefreshPoint(screenW.toFloat(), screenH.toFloat())
+            if (!faTapPoint(pt, gen)) return
+            faSetStatus("지도 새로고침 탭")
+            faRetries = 0
+            faFullProbe(gen, 1300, FaState.UTIL_AFTER_REFRESH)
+            return
+        }
+        val scout = CrumbsBotEngine.parseScoutCount(text)
+        if (autoRefresh && scout != null && scout < CRUMBS_MAX_SLOTS && !faScoutTried) {
+            faScoutTried = true
+            val pt = AutoMoveAccessibilityService.crumbsAutoPoint(screenW.toFloat(), screenH.toFloat())
+            if (!faTapPoint(pt, gen)) return
+            faSetStatus("자동 정찰 설정 열기 (정찰 " + scout + "/" + CRUMBS_MAX_SLOTS + ")")
+            faRetries = 0
+            faFullProbe(gen, 1000, FaState.UTIL_AUTO_MODAL)
+            return
+        }
+        faAttackScanStart(gen)
+    }
+
+    private fun faOnUtilAfterRefresh(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when {
+            screen == CrumbsBotEngine.Screen.MAP -> {
+                faRetries = 0
+                faProbeMapUtil(gen, 250)
+            }
+            screen == CrumbsBotEngine.Screen.OTHER -> {
+                if (faRetries < 2) {
+                    faRetries++
+                    faFullProbe(gen, 900, FaState.UTIL_AFTER_REFRESH)
+                } else {
+                    faRetries = 0
+                    faProbeMapUtil(gen, 200)
+                }
+            }
+            else -> {
+                // 새로고침 확인 팝업이면 아래 주황 확인 버튼을 탭한다 (지도가 아니면 그대로 진행)
+                if (faRetries < 2) {
+                    faRetries++
+                    val pt = AutoMoveAccessibilityService.confirmPoint(screenW.toFloat(), screenH.toFloat())
+                    if (!faTapPoint(pt, gen)) return
+                    faFullProbe(gen, 1200, FaState.UTIL_AFTER_REFRESH)
+                } else {
+                    faRetries = 0
+                    faProbeMapUtil(gen, 200)
+                }
+            }
+        }
+    }
+
+    private fun faOnUtilAutoModal(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when {
+            screen == CrumbsBotEngine.Screen.AUTO_MODAL -> {
+                val pt = AutoMoveAccessibilityService.scoutSendPoint(screenW.toFloat(), screenH.toFloat())
+                if (!faTapPoint(pt, gen)) return
+                faRetries = 0
+                faSetStatus("아르바이트 정찰 일괄 보내기 탭")
+                faFullProbe(gen, 1300, FaState.UTIL_SCOUT_SENT)
+            }
+            screen == CrumbsBotEngine.Screen.MAP -> {
+                faRetries = 0
+                faProbeMapUtil(gen, 200)
+            }
+            faIsCloseableScreen(screen) -> {
+                faRetries = 0
+                faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.UTIL_SCOUT_CLOSED)
+            }
+            else -> {
+                if (faRetries < 1) {
+                    faRetries++
+                    faFullProbe(gen, 700, FaState.UTIL_AUTO_MODAL)
+                } else {
+                    faRetries = 0
+                    faProbeMapUtil(gen, 200)
+                }
+            }
+        }
+    }
+
+    private fun faOnUtilScoutSent(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.AUTO_MODAL -> {
+                // 정찰을 보낸 뒤 모달이 그대로면 X 로 닫는다
+                if (faRetries < 2) {
+                    faRetries++
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.UTIL_SCOUT_CLOSED)
+                } else {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                }
+            }
+            CrumbsBotEngine.Screen.MAP -> {
+                faRetries = 0
+                faProbeMapUtil(gen, 200)
+            }
+            CrumbsBotEngine.Screen.OTHER -> {
+                if (faRetries < 2) {
+                    faRetries++
+                    faFullProbe(gen, 800, FaState.UTIL_SCOUT_SENT)
+                } else {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                }
+            }
+            else -> {
+                if (faIsCloseableScreen(screen) && faRetries < 2) {
+                    faRetries++
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.UTIL_SCOUT_CLOSED)
+                } else {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                }
+            }
+        }
+    }
+
+    private fun faOnUtilScoutClosed(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when {
+            screen == CrumbsBotEngine.Screen.MAP || screen == CrumbsBotEngine.Screen.OTHER -> {
+                if (screen == CrumbsBotEngine.Screen.OTHER && !faLooksLikeMapHud(text) && faRetries < 1) {
+                    faRetries++
+                    faFullProbe(gen, 500, FaState.UTIL_SCOUT_CLOSED)
+                } else {
+                    faRetries = 0
+                    faProbeMapUtil(gen, 200)
+                }
+            }
+            else -> {
+                if (faIsCloseableScreen(screen) && faRetries < 1) {
+                    faRetries++
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.UTIL_SCOUT_CLOSED)
+                } else {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                }
+            }
+        }
+    }
+
+    // ---- ④ 공격 가능 배지 스캔 → 공격 준비 패널 ----
+
+    private fun faAttackScanStart(gen: Int) {
+        if (!faIsActive(gen)) return
+        if (System.currentTimeMillis() < faAttackPausedUntil) {
+            faFinish("공격 티켓 없음 · 잠시 대기")
+            return
+        }
+        if (faAttacksThisPass >= FA_MAX_ATTACKS_PER_PASS) {
+            faFinish("한 바퀴 공격 상한(" + FA_MAX_ATTACKS_PER_PASS + "회) 도달")
+            return
+        }
+        faSetStatus("공격 가능한 포탈 찾는 중")
+        faFullProbe(gen, 0, FaState.ATTACK_SCAN)
+    }
+
+    private fun faOnAttackScan(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.MAP -> {
+                faRetries = 0
+                faScanBadges(gen)
+            }
+            CrumbsBotEngine.Screen.OTHER -> {
+                if (faRetries < 2) {
+                    faRetries++
+                    faFullProbe(gen, 700, FaState.ATTACK_SCAN)
+                } else {
+                    faRetries = 0
+                    faFinish("지도를 확인할 수 없어요")
+                }
+            }
+            CrumbsBotEngine.Screen.BATTLE_RESULT -> {
+                faRetries++
+                if (faRetries > 4) {
+                    faRetries = 0
+                    faFinish("전투 화면을 넘기지 못했어요")
+                    return
+                }
+                val pt = AutoMoveAccessibilityService.advancePoint(screenW.toFloat(), screenH.toFloat())
+                if (!faTapPoint(pt, gen)) return
+                faFullProbe(gen, 1300, FaState.ATTACK_SCAN)
+            }
+            else -> {
+                if (faRetries < 4) {
+                    faRetries++
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.ATTACK_SCAN)
+                } else {
+                    faRetries = 0
+                    faFinish("열린 화면을 닫지 못했어요")
+                }
+            }
+        }
+    }
+
+    /** 지도 화면을 캡처해서 "공격 가능!" 주황 배지 후보(색·모양)를 찾고, 배지 글자는 OCR 로 확인한다. */
+    private fun faScanBadges(gen: Int) {
+        if (!faIsActive(gen)) return
+        val worker = workerHandler
+        if (worker == null) {
+            faFinish("캡처 준비 안 됨")
+            return
+        }
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            faFinish("화면 크기 없음")
+            return
+        }
+        faSetStatus("공격 가능 배지 스캔")
+        worker.post {
+            val found = ArrayList<FaBadge>()
+            var image: Image? = null
+            for (attempt in 0 until 8) {
+                if (!running) break
+                image = try {
+                    imageReader?.acquireLatestImage()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "fa badge acquire failed", t)
+                    null
+                }
+                if (image != null) break
+                try {
+                    Thread.sleep(100L)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+            val img = image
+            if (img != null) {
+                try {
+                    found.addAll(scanBadgeCandidates(img))
+                } catch (t: Throwable) {
+                    Log.w(TAG, "fa badge scan failed", t)
+                } finally {
+                    try {
+                        img.close()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            mainHandler.post {
+                if (!faIsActive(gen)) {
+                    for (b in found) {
+                        try {
+                            b.bitmap?.recycle()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    return@post
+                }
+                faCandidates = found
+                faCandIndex = 0
+                if (found.isEmpty()) {
+                    faFinish("공격 가능한 포탈 없음 · 대기")
+                    return@post
+                }
+                faTryNextCandidate(gen)
+            }
+        }
+    }
+
+    /**
+     * ImageReader 의 RGBA_8888 버퍼에서 지도 영역만 훑어 "공격 가능!" 배지 후보를 찾는다 (작업 스레드).
+     *  1) 주황·금색 채움 픽셀 → 연결된 덩어리
+     *  2) 크기·가로세로 비율·채움 비율 → 배지 모양만
+     *  3) 크림색 글자 픽셀 비율 → 글자가 들어 있는 배지(빈 막대 제외)
+     * 후보마다 배지 부분만 잘라 4배로 키운 비트맵을 함께 돌려준다 (글자 OCR 용).
+     */
+    private fun scanBadgeCandidates(image: Image): List<FaBadge> {
+        val w = image.width
+        val h = image.height
+        if (w <= 0 || h <= 0) return emptyList()
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        if (pixelStride != 4) return emptyList()
+        val limit = buffer.limit()
+
+        val yStart = (FA_BADGE_Y0 * w).toInt().coerceIn(0, h - 1)
+        val yEnd = (FA_BADGE_Y1 * w).toInt().coerceIn(yStart + 1, h)
+        val cell = (w / 240).coerceAtLeast(2)
+        val gw = (w + cell - 1) / cell
+        val gh = (yEnd - yStart + cell - 1) / cell
+        if (gw <= 0 || gh <= 0) return emptyList()
+        val grid = BooleanArray(gw * gh)
+
+        var y = yStart
+        while (y < yEnd) {
+            val row = y * rowStride
+            var x = 0
+            while (x < w) {
+                val idx = row + x * 4
+                if (idx + 3 < limit) {
+                    val r = buffer.get(idx).toInt() and 0xFF
+                    val g = buffer.get(idx + 1).toInt() and 0xFF
+                    val b = buffer.get(idx + 2).toInt() and 0xFF
+                    if (r >= 200 && g >= 120 && g <= 215 && b <= 95 && (r - b) >= 120) {
+                        val gx = x / cell
+                        val gy = (y - yStart) / cell
+                        if (gx < gw && gy < gh) grid[gy * gw + gx] = true
+                    }
+                }
+                x += cell
+            }
+            y += cell
+        }
+
+        // 연결된 덩어리 (8방향)
+        val seen = BooleanArray(gw * gh)
+        val stackIdx = IntArray(gw * gh)
+        val out = ArrayList<FaBadge>()
+        val minW = FA_BADGE_MIN_W * w
+        val maxW = FA_BADGE_MAX_W * w
+        val minH = FA_BADGE_MIN_H * w
+        val maxH = FA_BADGE_MAX_H * w
+        for (gy in 0 until gh) {
+            for (gx in 0 until gw) {
+                val startIdx = gy * gw + gx
+                if (!grid[startIdx] || seen[startIdx]) continue
+                var sp = 0
+                stackIdx[sp] = startIdx
+                sp++
+                seen[startIdx] = true
+                var minGx = gx
+                var maxGx = gx
+                var minGy = gy
+                var maxGy = gy
+                var count = 0
+                while (sp > 0) {
+                    sp--
+                    val cur = stackIdx[sp]
+                    val cy = cur / gw
+                    val cx = cur % gw
+                    count++
+                    if (cx < minGx) minGx = cx
+                    if (cx > maxGx) maxGx = cx
+                    if (cy < minGy) minGy = cy
+                    if (cy > maxGy) maxGy = cy
+                    for (dy in -1..1) {
+                        for (dx in -1..1) {
+                            val ny = cy + dy
+                            val nx = cx + dx
+                            if (ny < 0 || ny >= gh || nx < 0 || nx >= gw) continue
+                            val ni = ny * gw + nx
+                            if (grid[ni] && !seen[ni]) {
+                                seen[ni] = true
+                                if (sp < stackIdx.size) {
+                                    stackIdx[sp] = ni
+                                    sp++
+                                }
+                            }
+                        }
+                    }
+                }
+                if (count < 4) continue
+                val bx0 = minGx * cell
+                val bx1 = minOf(w, (maxGx + 1) * cell)
+                val by0 = yStart + minGy * cell
+                val by1 = minOf(yEnd, yStart + (maxGy + 1) * cell)
+                val bw = bx1 - bx0
+                val bh = by1 - by0
+                if (bw <= 0 || bh <= 0) continue
+                if (bw < minW || bw > maxW || bh < minH || bh > maxH) continue
+                val aspect = bw.toDouble() / bh.toDouble()
+                if (aspect < FA_BADGE_MIN_ASPECT || aspect > FA_BADGE_MAX_ASPECT) continue
+                // 배지 색 채움 비율 + 크림색 글자 비율
+                var badgePx = 0
+                var creamPx = 0
+                var total = 0
+                var yy = by0
+                while (yy < by1) {
+                    val row = yy * rowStride
+                    var xx = bx0
+                    while (xx < bx1) {
+                        val idx = row + xx * 4
+                        if (idx + 3 < limit) {
+                            val r = buffer.get(idx).toInt() and 0xFF
+                            val g = buffer.get(idx + 1).toInt() and 0xFF
+                            val b = buffer.get(idx + 2).toInt() and 0xFF
+                            total++
+                            if (r >= 200 && g >= 120 && g <= 215 && b <= 95 && (r - b) >= 120) badgePx++
+                            if (r >= 170 && g >= 170 && b >= 170) creamPx++
+                        }
+                        xx++
+                    }
+                    yy++
+                }
+                if (total <= 0) continue
+                val fill = badgePx.toDouble() / total.toDouble()
+                val cream = creamPx.toDouble() / total.toDouble()
+                if (fill < FA_BADGE_MIN_FILL || cream < FA_BADGE_MIN_CREAM) continue
+                val cx = (bx0 + bx1) / 2
+                val cy = (by0 + by1) / 2
+                val margin = (w * 0.012f).toInt().coerceAtLeast(4)
+                val cropX0 = (bx0 - margin).coerceAtLeast(0)
+                val cropY0 = (by0 - margin).coerceAtLeast(0)
+                val cropX1 = (bx1 + margin).coerceAtMost(w)
+                val cropY1 = (by1 + margin).coerceAtMost(h)
+                val raw = try {
+                    cropBand(image, cropX0, cropY0, cropX1, cropY1)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "fa badge crop failed", t)
+                    null
+                }
+                val bmp = if (raw != null) upscaleFactor(raw, 4) else null
+                out.add(FaBadge(cx, cy, bmp))
+            }
+        }
+        // 글자가 크고 또렷한(줌인된, 비트맵이 큰) 후보부터
+        out.sortByDescending { b -> if (b.bitmap != null) b.bitmap.width else 0 }
+        return out.take(FA_BADGE_MAX_CANDIDATES)
+    }
+
+    private fun faTryNextCandidate(gen: Int) {
+        if (!faIsActive(gen)) return
+        while (faCandIndex < faCandidates.size) {
+            val cand = faCandidates[faCandIndex]
+            faCandIndex++
+            val bmp = cand.bitmap ?: continue
+            val rec = recognizer
+            if (rec == null) {
+                bmp.recycle()
+                faFinish("OCR 준비 안 됨")
+                return
+            }
+            faSetStatus("공격 가능 배지 확인 " + faCandIndex + "/" + faCandidates.size)
+            try {
+                rec.process(InputImage.fromBitmap(bmp, 0))
+                    .addOnSuccessListener { result ->
+                        if (faIsActive(gen)) faOnBadgeOcr(gen, cand, result.text)
+                    }
+                    .addOnFailureListener { e ->
+                        Log.w(TAG, "fa badge ocr failed", e)
+                        if (faIsActive(gen)) faPost(gen, 100) { faTryNextCandidate(gen) }
+                    }
+                    .addOnCompleteListener { bmp.recycle() }
+            } catch (t: Throwable) {
+                Log.w(TAG, "fa badge ocr start failed", t)
+                bmp.recycle()
+                faPost(gen, 100) { faTryNextCandidate(gen) }
+            }
+            return
+        }
+        faFinish("공격 가능한 포탈 없음 · 대기")
+    }
+
+    private fun faOnBadgeOcr(gen: Int, cand: FaBadge, text: String) {
+        if (!faIsActive(gen)) return
+        if (!CrumbsBotEngine.isAttackableBadgeText(text)) {
+            Log.i(TAG, "fa badge skip: " + text.replace("\n", " "))
+            faPost(gen, 120) { faTryNextCandidate(gen) }
+            return
+        }
+        Log.i(TAG, "fa badge attackable: " + text.replace("\n", " ") + " @ (" + cand.cx + "," + cand.cy + ")")
+        val ok = AutoMoveAccessibilityService.tap(cand.cx.toFloat(), cand.cy.toFloat())
+        if (!ok) {
+            faFinish(getString(R.string.crumbs_tap_failed))
+            return
+        }
+        faRetries = 0
+        faFullProbe(gen, FA_AFTER_TAP_MS, FaState.PREP_WAIT)
+    }
+
+    private fun faOnCandContinue(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when {
+            screen == CrumbsBotEngine.Screen.MAP -> {
+                faRetries = 0
+                faPost(gen, 150) { faTryNextCandidate(gen) }
+            }
+            screen == CrumbsBotEngine.Screen.OTHER -> {
+                if (faLooksLikeMapHud(text)) {
+                    faRetries = 0
+                    faPost(gen, 150) { faTryNextCandidate(gen) }
+                } else if (faRetries < 2) {
+                    faRetries++
+                    faFullProbe(gen, 500, FaState.CAND_CONTINUE)
+                } else {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                }
+            }
+            else -> {
+                if (faIsCloseableScreen(screen) && faRetries < 2) {
+                    faRetries++
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.CAND_CONTINUE)
+                } else {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                }
+            }
+        }
+    }
+
+    private fun faOnPrepWait(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.PREP -> {
+                faRetries = 0
+                faPrepReadInfo(gen)
+            }
+            CrumbsBotEngine.Screen.MAP -> {
+                if (faRetries < 1) {
+                    faRetries++
+                    faFullProbe(gen, 600, FaState.PREP_WAIT)
+                } else {
+                    faRetries = 0
+                    faPost(gen, 150) { faTryNextCandidate(gen) }
+                }
+            }
+            CrumbsBotEngine.Screen.OTHER -> {
+                if (faLooksLikeMapHud(text) && faRetries < 1) {
+                    faRetries++
+                    faFullProbe(gen, 600, FaState.PREP_WAIT)
+                } else if (faRetries < 2 && !faLooksLikeMapHud(text)) {
+                    faRetries++
+                    faFullProbe(gen, 700, FaState.PREP_WAIT)
+                } else {
+                    faRetries = 0
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.CAND_CONTINUE)
+                }
+            }
+            else -> {
+                // 공격 준비 패널이 아닌 다른 패널이 열렸다 → 닫고 다음 후보
+                faSetStatus("공격 준비 패널 아님 · 닫고 다음")
+                faRetries = 0
+                faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.CAND_CONTINUE)
+            }
+        }
+    }
+
+    // ---- 공격 준비 패널 읽기 (안내줄 → 상대 투력 → 내 투력 → 공격 횟수) ----
+
+    private fun faPrepReadInfo(gen: Int) {
+        if (!faIsActive(gen)) return
+        faHours = null
+        faEnemyPower = null
+        faMyPower = null
+        faTickets = null
+        val r = faRect(FA_INFO_X0, FA_INFO_FROM_BOTTOM_TOP, FA_INFO_X1, FA_INFO_FROM_BOTTOM_BOTTOM)
+        faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 1) { text ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            faHours = CrumbsBotEngine.parseAccumulatedHours(text)
+            faPrepReadEnemy(gen)
+        }
+    }
+
+    private fun faPrepReadEnemy(gen: Int) {
+        if (!faIsActive(gen)) return
+        val r = faRect(FA_ENEMY_X0, FA_ENEMY_FROM_BOTTOM_TOP, FA_ENEMY_X1, FA_ENEMY_FROM_BOTTOM_BOTTOM)
+        faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 2) { text ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            faEnemyPower = CrumbsBotEngine.parsePower(text)
+            faPrepReadMy(gen)
+        }
+    }
+
+    private fun faPrepReadMy(gen: Int) {
+        if (!faIsActive(gen)) return
+        val r = faRect(FA_MY_X0, FA_MY_FROM_BOTTOM_TOP, FA_MY_X1, FA_MY_FROM_BOTTOM_BOTTOM)
+        faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 2) { text ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            faMyPower = CrumbsBotEngine.parsePower(text)
+            faPrepReadTicket(gen)
+        }
+    }
+
+    private fun faPrepReadTicket(gen: Int) {
+        if (!faIsActive(gen)) return
+        val r = faRect(FA_TICKET_X0, FA_TICKET_FROM_BOTTOM_TOP, FA_TICKET_X1, FA_TICKET_FROM_BOTTOM_BOTTOM)
+        faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 2) { text ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            faTickets = CrumbsBotEngine.parseTickets(text)
+            faPrepDecide(gen)
+        }
+    }
+
+    private fun faFormatPower(v: Double?): String {
+        if (v == null) return "?"
+        return CpParser.formatPower(v.roundToLong())
+    }
+
+    private fun faPrepDecide(gen: Int) {
+        if (!faIsActive(gen)) return
+        val hours = faHours
+        val enemy = faEnemyPower
+        val mine = faMyPower
+        val tickets = faTickets
+        val strongHours = Prefs.crumbsStrongHours(prefs)
+        if (tickets != null && tickets <= 0) {
+            faAttackPausedUntil = System.currentTimeMillis() + FA_ATTACK_PAUSE_MS
+            faSetStatus("공격 티켓 없음 · 30분 대기")
+            faCloseXThenFinish(gen, "공격 티켓 없음 · 30분 대기")
+            return
+        }
+        if (hours == null) {
+            faSetStatus("누적 보상 시간 없음 · 공격 안 함")
+            faSkipCandidate(gen)
+            return
+        }
+        if (!CrumbsBotEngine.shouldAttack(mine, enemy, hours, strongHours)) {
+            faSetStatus(
+                "공격 안 함 (나 " + faFormatPower(mine) + " vs 상대 " + faFormatPower(enemy) +
+                    " · " + CrumbsBotEngine.formatHours(hours) + " 누적)"
+            )
+            faSkipCandidate(gen)
+            return
+        }
+        faSetStatus(
+            "공격 결정! (나 " + faFormatPower(mine) + " vs 상대 " + faFormatPower(enemy) +
+                " · " + CrumbsBotEngine.formatHours(hours) + " 누적)"
+        )
+        if (Prefs.isCrumbsAutoHireEnabled(prefs)) {
+            faHireOpen(gen)
+        } else {
+            faTapAttack(gen)
+        }
+    }
+
+    private fun faSkipCandidate(gen: Int) {
+        if (!faIsActive(gen)) return
+        faRetries = 0
+        faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.CAND_CONTINUE)
+    }
+
+    // ---- 곰젤리 최대 고용 ----
+
+    private fun faHireOpen(gen: Int) {
+        val pt = AutoMoveAccessibilityService.prepHirePoint(screenW.toFloat(), screenH.toFloat())
+        if (!faTapPoint(pt, gen)) return
+        faHireTaps = 0
+        faRetries = 0
+        faSetStatus("곰젤리 고용실 열기")
+        faFullProbe(gen, FA_AFTER_TAP_MS, FaState.HIRE_OPEN)
+    }
+
+    private fun faOnHireOpen(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.HIRE -> {
+                if (CrumbsBotEngine.isHireMaxed(text)) {
+                    faSetStatus("곰젤리 이미 최대 고용 · 닫기")
+                    faHireClose(gen)
+                } else {
+                    faHireTapStep(gen)
+                }
+            }
+            CrumbsBotEngine.Screen.PREP -> {
+                // 고용실이 안 열렸다 → 그냥 공격으로
+                faTapAttack(gen)
+            }
+            CrumbsBotEngine.Screen.OTHER -> {
+                if (faRetries < 1) {
+                    faRetries++
+                    faFullProbe(gen, 700, FaState.HIRE_OPEN)
+                } else {
+                    faRetries = 0
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.HIRE_CLOSED)
+                }
+            }
+            else -> {
+                faRetries = 0
+                faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.HIRE_CLOSED)
+            }
+        }
+    }
+
+    private fun faHireTapStep(gen: Int) {
+        if (!faIsActive(gen)) return
+        if (faHireTaps >= FA_HIRE_MAX_TAPS) {
+            faHireClose(gen)
+            return
+        }
+        val pt = AutoMoveAccessibilityService.hireButtonPoint(screenW.toFloat(), screenH.toFloat())
+        if (!faTapPoint(pt, gen)) return
+        faHireTaps++
+        faFullProbe(gen, FA_HIRE_TAP_GAP_MS, FaState.HIRE_TICK)
+    }
+
+    private fun faOnHireTick(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        if (screen == CrumbsBotEngine.Screen.HIRE) {
+            if (CrumbsBotEngine.isHireMaxed(text)) {
+                faSetStatus("곰젤리 최대 고용 완료 (" + faHireTaps + "회)")
+                faHireClose(gen)
+            } else {
+                faHireTapStep(gen)
+            }
+            return
+        }
+        if (CrumbsBotEngine.containsAny(text, "더이상고용")) {
+            faSetStatus("곰젤리 최대 고용 완료 · 더 이상 고용 불가")
+            faHireClose(gen)
+            return
+        }
+        if (screen == CrumbsBotEngine.Screen.PREP) {
+            // 모달이 먼저 닫혔다면 바로 공격
+            faTapAttack(gen)
+            return
+        }
+        faHireClose(gen)
+    }
+
+    private fun faHireClose(gen: Int) {
+        if (!faIsActive(gen)) return
+        faRetries = 0
+        faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.HIRE_CLOSED)
+    }
+
+    private fun faOnHireClosed(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.PREP -> {
+                faRetries = 0
+                faTapAttack(gen)
+            }
+            CrumbsBotEngine.Screen.HIRE -> {
+                if (faRetries < 2) {
+                    faRetries++
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.HIRE_CLOSED)
+                } else {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                }
+            }
+            CrumbsBotEngine.Screen.MAP -> {
+                faRetries = 0
+                faAttackScanStart(gen)
+            }
+            else -> {
+                if (faRetries < 1) {
+                    faRetries++
+                    faFullProbe(gen, 500, FaState.HIRE_CLOSED)
+                } else {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                }
+            }
+        }
+    }
+
+    // ---- 공격하기 → 전투 → WIN → 포탈 공격 성공! ----
+
+    private fun faTapAttack(gen: Int) {
+        if (!faIsActive(gen)) return
+        val pt = AutoMoveAccessibilityService.prepAttackPoint(screenW.toFloat(), screenH.toFloat())
+        if (!faTapPoint(pt, gen)) return
+        faAttacksThisPass++
+        cntAttacked++
+        faBattlePolls = 0
+        faRetries = 0
+        faSetStatus("공격하기 탭 · 전투 대기")
+        faFullProbe(gen, 1100, FaState.BATTLE_WAIT)
+    }
+
+    private fun faOnBattleWait(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.BATTLE_RESULT -> {
+                val pt = AutoMoveAccessibilityService.advancePoint(screenW.toFloat(), screenH.toFloat())
+                if (!faTapPoint(pt, gen)) return
+                faSetStatus("전투 결과 화면 · 다음 화면 기다리는 중")
+                faSuccessPolls = 0
+                faRetries = 0
+                faPost(gen, 1300) { faFullProbe(gen, 0, FaState.SUCCESS_WAIT) }
+            }
+            CrumbsBotEngine.Screen.PREP -> {
+                if (faRetries < 1) {
+                    faRetries++
+                    faTapAttack(gen)
+                } else {
+                    faRetries = 0
+                    faSkipCandidate(gen)
+                }
+            }
+            CrumbsBotEngine.Screen.MAP -> {
+                faRetries = 0
+                faFinish("공격 후 지도로 돌아옴")
+            }
+            else -> {
+                if (faBattlePolls >= FA_BATTLE_MAX_POLLS) {
+                    val pt = AutoMoveAccessibilityService.advancePoint(screenW.toFloat(), screenH.toFloat())
+                    AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+                    faFinish("전투 대기 시간 초과(90초) · 넘기기 시도")
+                } else {
+                    faBattlePolls++
+                    faFullProbe(gen, FA_BATTLE_POLL_MS, FaState.BATTLE_WAIT)
+                }
+            }
+        }
+    }
+
+    private fun faOnSuccessWait(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.SUCCESS_PANEL -> {
+                faRetries = 0
+                faSuccessReadStart(gen)
+            }
+            CrumbsBotEngine.Screen.REWARD_POPUP -> {
+                faRetries = 0
+                faCloseXThen(gen, 800, FaState.DONE_CHECK)
+            }
+            CrumbsBotEngine.Screen.CONFIRM_POPUP -> {
+                faRetries = 0
+                faFullProbe(gen, 300, FaState.SUCCESS_CONFIRM)
+            }
+            CrumbsBotEngine.Screen.MAP, CrumbsBotEngine.Screen.OTHER -> {
+                if (faSuccessPolls >= FA_SUCCESS_MAX_POLLS) {
+                    if (screen == CrumbsBotEngine.Screen.MAP) faFinish("공격 성공 · 포탈 선택 패널 없음")
+                    else faFinish("공격 결과 확인 완료")
+                } else {
+                    faSuccessPolls++
+                    faFullProbe(gen, FA_SUCCESS_POLL_MS, FaState.SUCCESS_WAIT)
+                }
+            }
+            else -> {
+                if (faSuccessPolls >= FA_SUCCESS_MAX_POLLS) {
+                    faFinish("공격 결과 확인 완료")
+                } else {
+                    faSuccessPolls++
+                    faFullProbe(gen, FA_SUCCESS_POLL_MS, FaState.SUCCESS_WAIT)
+                }
+            }
+        }
+    }
+
+    // ---- 포탈 공격 성공! 비교 (교체 vs 넘어가기) ----
+
+    private fun faSuccessReadStart(gen: Int) {
+        if (!faIsActive(gen)) return
+        faNewCard = null
+        faCurCard = null
+        faSlots = emptyList()
+        faWeakIdx = -1
+        faReselected = false
+        faRetries = 0
+        faState = FaState.SUCCESS_READ
+        faSetStatus("포탈 공격 성공! 비교 중")
+        faSuccessReadLeftTop(gen)
+    }
+
+    private fun faSuccessReadLeftTop(gen: Int) {
+        if (!faIsActive(gen)) return
+        val r = faRect(
+            FA_SUCCESS_LEFT_X0, FA_SUCCESS_TOP_FROM_BOTTOM_TOP,
+            FA_SUCCESS_LEFT_X1, FA_SUCCESS_TOP_FROM_BOTTOM_BOTTOM
+        )
+        faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 2) { text ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            faLeftTopText = text
+            faSuccessReadLeftMid(gen)
+        }
+    }
+
+    private fun faSuccessReadLeftMid(gen: Int) {
+        if (!faIsActive(gen)) return
+        val r = faRect(
+            FA_SUCCESS_LEFT_X0, FA_SUCCESS_MID_FROM_BOTTOM_TOP,
+            FA_SUCCESS_LEFT_X1, FA_SUCCESS_MID_FROM_BOTTOM_BOTTOM
+        )
+        faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 2) { text ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            faLeftMidText = text
+            faSuccessReadRightTop(gen)
+        }
+    }
+
+    private fun faSuccessReadRightTop(gen: Int) {
+        if (!faIsActive(gen)) return
+        val r = faRect(
+            FA_SUCCESS_RIGHT_X0, FA_SUCCESS_TOP_FROM_BOTTOM_TOP,
+            FA_SUCCESS_RIGHT_X1, FA_SUCCESS_TOP_FROM_BOTTOM_BOTTOM
+        )
+        faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 2) { text ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            faRightTopText = text
+            faSuccessReadRightMid(gen)
+        }
+    }
+
+    private fun faSuccessReadRightMid(gen: Int) {
+        if (!faIsActive(gen)) return
+        val r = faRect(
+            FA_SUCCESS_RIGHT_X0, FA_SUCCESS_MID_FROM_BOTTOM_TOP,
+            FA_SUCCESS_RIGHT_X1, FA_SUCCESS_MID_FROM_BOTTOM_BOTTOM
+        )
+        faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 2) { text ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            faRightMidText = text
+            faSuccessReadSlots(gen)
+        }
+    }
+
+    private fun faSuccessReadSlots(gen: Int) {
+        if (!faIsActive(gen)) return
+        val r = faRect(
+            FA_SUCCESS_SLOTS_X0, FA_SUCCESS_SLOTS_FROM_BOTTOM_TOP,
+            FA_SUCCESS_SLOTS_X1, FA_SUCCESS_SLOTS_FROM_BOTTOM_BOTTOM
+        )
+        faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 1) { text ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            faCurCard = CrumbsBotEngine.parseCard(faLeftTopText, faLeftMidText)
+            faNewCard = CrumbsBotEngine.parseCard(faRightTopText, faRightMidText)
+            faSlots = CrumbsBotEngine.parseSlots(text)
+            faSuccessEvaluate(gen)
+        }
+    }
+
+    private fun faSuccessEvaluate(gen: Int) {
+        if (!faIsActive(gen)) return
+        val newP = faNewCard
+        val cur = faCurCard
+        if (newP == null || cur == null) {
+            if (faRetries < 1) {
+                faRetries++
+                faSuccessReadLeftTop(gen)
+            } else {
+                faRetries = 0
+                faDoSkip(gen, "카드 못 읽음 · 안전하게 넘어가기")
+            }
+            return
+        }
+        if (!Prefs.isCrumbsAutoReplaceEnabled(prefs)) {
+            faDoSkip(gen, "자동 교체 꺼짐 · 넘어가기")
+            return
+        }
+        val slots = faSlots
+        if (slots.size >= 4 && !faReselected) {
+            val weak = CrumbsBotEngine.weakestSlotIndex(slots) ?: 0
+            faWeakIdx = weak
+            if (!CrumbsBotEngine.slotMatchesCard(slots[weak], cur)) {
+                faReselected = true
+                val pt = AutoMoveAccessibilityService.successSlotPoint(
+                    weak + 1, screenW.toFloat(), screenH.toFloat()
+                )
+                if (!faTapPoint(pt, gen)) return
+                faSetStatus("가장 약한 슬롯 선택 (" + (weak + 1) + "번)")
+                faSuccessReselectRead(gen)
+                return
+            }
+        }
+        val replace = CrumbsBotEngine.shouldReplace(newP, cur)
+        if (replace) {
+            faDoReplace(gen, cur, newP)
+        } else {
+            faDoSkip(
+                gen,
+                "새 포탈이 더 좋지 않음 · 넘어가기 (" + CrumbsBotEngine.describeCard(newP) +
+                    " vs " + CrumbsBotEngine.describeCard(cur) + ")"
+            )
+        }
+    }
+
+    /** 가장 약한 슬롯을 탭한 뒤 왼쪽 카드(지금 점령 중인 포탈)를 다시 읽는다. */
+    private fun faSuccessReselectRead(gen: Int) {
+        if (!faIsActive(gen)) return
+        val r1 = faRect(
+            FA_SUCCESS_LEFT_X0, FA_SUCCESS_TOP_FROM_BOTTOM_TOP,
+            FA_SUCCESS_LEFT_X1, FA_SUCCESS_TOP_FROM_BOTTOM_BOTTOM
+        )
+        faProbeRegion(gen, 700, r1[0], r1[1], r1[2], r1[3], 2) { top ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            val r2 = faRect(
+                FA_SUCCESS_LEFT_X0, FA_SUCCESS_MID_FROM_BOTTOM_TOP,
+                FA_SUCCESS_LEFT_X1, FA_SUCCESS_MID_FROM_BOTTOM_BOTTOM
+            )
+            faProbeRegion(gen, 0, r2[0], r2[1], r2[2], r2[3], 2) { mid ->
+                if (!faIsActive(gen)) return@faProbeRegion
+                val parsed = CrumbsBotEngine.parseCard(top, mid)
+                if (parsed != null) {
+                    faCurCard = parsed
+                } else if (faWeakIdx in faSlots.indices) {
+                    val s = faSlots[faWeakIdx]
+                    faCurCard = CrumbsBotEngine.CardInfo(s.tier, s.level, s.remainPct, null)
+                }
+                faSuccessEvaluate(gen)
+            }
+        }
+    }
+
+    private fun faDoSkip(gen: Int, reason: String) {
+        if (!faIsActive(gen)) return
+        faPendingButton = "skip"
+        cntSkipped++
+        faSetStatus(reason)
+        val pt = AutoMoveAccessibilityService.successSkipPoint(screenW.toFloat(), screenH.toFloat())
+        if (!faTapPoint(pt, gen)) return
+        faRetries = 0
+        faFullProbe(gen, FA_AFTER_TAP_MS, FaState.SUCCESS_CONFIRM)
+    }
+
+    private fun faDoReplace(gen: Int, cur: CrumbsBotEngine.CardInfo, newP: CrumbsBotEngine.CardInfo) {
+        if (!faIsActive(gen)) return
+        faPendingButton = "replace"
+        faSetStatus("교체하기! (" + CrumbsBotEngine.describeCard(cur) + " → " + CrumbsBotEngine.describeCard(newP) + ")")
+        val pt = AutoMoveAccessibilityService.successReplacePoint(screenW.toFloat(), screenH.toFloat())
+        if (!faTapPoint(pt, gen)) return
+        faRetries = 0
+        faFullProbe(gen, FA_AFTER_TAP_MS, FaState.SUCCESS_CONFIRM)
+    }
+
+    private fun faOnSuccessConfirm(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.CONFIRM_POPUP -> {
+                // "넘어갈까요?" / "교체할까요?" → 주황 확인 버튼
+                val pt = AutoMoveAccessibilityService.confirmPoint(screenW.toFloat(), screenH.toFloat())
+                if (!faTapPoint(pt, gen)) return
+                faRetries = 0
+                faFullProbe(gen, 1100, FaState.REWARD_WAIT)
+            }
+            CrumbsBotEngine.Screen.REWARD_POPUP -> {
+                faRetries = 0
+                faCloseXThen(gen, 800, FaState.DONE_CHECK)
+            }
+            CrumbsBotEngine.Screen.MAP -> {
+                faRetries = 0
+                faAttackScanStart(gen)
+            }
+            CrumbsBotEngine.Screen.SUCCESS_PANEL -> {
+                if (faRetries < 2) {
+                    faRetries++
+                    val pt = if (faPendingButton == "replace") {
+                        AutoMoveAccessibilityService.successReplacePoint(screenW.toFloat(), screenH.toFloat())
+                    } else {
+                        AutoMoveAccessibilityService.successSkipPoint(screenW.toFloat(), screenH.toFloat())
+                    }
+                    if (!faTapPoint(pt, gen)) return
+                    faFullProbe(gen, FA_AFTER_TAP_MS, FaState.SUCCESS_CONFIRM)
+                } else {
+                    faRetries = 0
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.DONE_CHECK)
+                }
+            }
+            CrumbsBotEngine.Screen.OTHER -> {
+                if (faRetries < 2) {
+                    faRetries++
+                    faFullProbe(gen, 800, FaState.SUCCESS_CONFIRM)
+                } else {
+                    faRetries = 0
+                    faFinish("포탈 선택 결과 확인 완료")
+                }
+            }
+            else -> {
+                if (faIsCloseableScreen(screen) && faRetries < 2) {
+                    faRetries++
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.DONE_CHECK)
+                } else {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                }
+            }
+        }
+    }
+
+    private fun faOnRewardWait(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when (screen) {
+            CrumbsBotEngine.Screen.REWARD_POPUP -> {
+                faRetries = 0
+                faCloseXThen(gen, 800, FaState.DONE_CHECK)
+            }
+            CrumbsBotEngine.Screen.MAP -> {
+                faRetries = 0
+                faAttackScanStart(gen)
+            }
+            CrumbsBotEngine.Screen.OTHER -> {
+                if (faRetries < 2) {
+                    faRetries++
+                    faFullProbe(gen, 700, FaState.REWARD_WAIT)
+                } else {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                }
+            }
+            else -> {
+                if (faIsCloseableScreen(screen) && faRetries < 2) {
+                    faRetries++
+                    faCloseXThen(gen, 800, FaState.DONE_CHECK)
+                } else {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                }
+            }
+        }
+    }
+
+    private fun faOnDoneCheck(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        when {
+            screen == CrumbsBotEngine.Screen.MAP -> {
+                faRetries = 0
+                faAttackScanStart(gen)
+            }
+            screen == CrumbsBotEngine.Screen.OTHER -> {
+                if (faLooksLikeMapHud(text)) {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                } else if (faRetries < 1) {
+                    faRetries++
+                    faFullProbe(gen, 600, FaState.DONE_CHECK)
+                } else {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                }
+            }
+            else -> {
+                if (faIsCloseableScreen(screen) && faRetries < 2) {
+                    faRetries++
+                    faCloseXThen(gen, 700, FaState.DONE_CHECK)
+                } else {
+                    faRetries = 0
+                    faAttackScanStart(gen)
+                }
+            }
         }
     }
 
@@ -1396,7 +3402,9 @@ class OverlayService : Service() {
             crumbsAuto = Prefs.isCrumbsAutoCollectEnabled(prefs),
             crumbsLast = Prefs.lastCrumbsCollect(prefs),
             crumbsIntervalMin = Prefs.crumbsIntervalMin(prefs),
-            crumbsBusy = crumbsRunning
+            crumbsBusy = crumbsRunning,
+            crumbsFull = Prefs.isCrumbsFullAutoEnabled(prefs),
+            crumbsFullStatus = Prefs.crumbsFullStatus(prefs)
         )
         view.render(model)
     }
