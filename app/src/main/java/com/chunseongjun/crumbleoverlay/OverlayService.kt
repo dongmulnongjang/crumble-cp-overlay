@@ -2270,7 +2270,7 @@ class OverlayService : Service() {
      * 화면이 그대로라 새 프레임이 아직 없으면 짧게 몇 번 다시 기다린다.
      */
     private fun captureBandNow(x0: Int, y0: Int, x1: Int, y1: Int, callback: (Bitmap?) -> Unit) {
-        captureRegionNow(x0, y0, x1, y1, 2, callback)
+        captureRegionNow(x0, y0, x1, y1, 2, callback = callback)
     }
 
     /**
@@ -2718,12 +2718,12 @@ class OverlayService : Service() {
                     faFinish("의뢰 지도 미인식 · 오버레이 치우고 재시도")
                 }
             }
-            else -> faRecover(gen, screen)
+            else -> faRecover(gen, text, screen)
         }
     }
 
     /** 앞선 실행에서 열린 패널/팝업이 남아 있으면 X 로 닫고 지도를 찾는다. */
-    private fun faRecover(gen: Int, screen: CrumbsBotEngine.Screen) {
+    private fun faRecover(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
         if (screen == CrumbsBotEngine.Screen.BATTLE_RESULT) {
             val pt = AutoMoveAccessibilityService.advancePoint(screenW.toFloat(), screenH.toFloat())
             if (!faTapPoint(pt, gen)) return
