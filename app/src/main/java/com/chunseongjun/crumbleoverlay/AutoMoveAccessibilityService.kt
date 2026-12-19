@@ -9,12 +9,14 @@ import android.content.Intent
 import android.graphics.Path
 import android.graphics.Point
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -178,6 +180,48 @@ class AutoMoveAccessibilityService : AccessibilityService() {
         const val ARENA_RESULT_NEXT_X = 0.495f
         const val ARENA_RESULT_NEXT_FROM_BOTTOM = 0.286f
 
+        // -----------------------------------------------------------------
+        // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 복구 (v6) 탭 좌표 — 화면 폭 W 기준 비율
+        // (영상 프레임 420x902 · 스크린샷 955x2048 실측)
+        //  * 화면 위쪽 상세 UI(이름 배너·레벨·공격력·Lv 초기화·스테퍼)는 y = 비율 × W (위에서부터)
+        //  * 화면 아래쪽 UI(초기화 확인 버튼·스테퍼·던전 버튼·결과 X)는 y = H − 비율 × W
+        //  * 쿠키 상세 오른쪽 화살표 > (0.958W, 1.222W) · 왼쪽 < (0.044W, 1.224W)
+        //  * 원형 Lv 초기화 아이콘 (0.925W, 1.556W)
+        //  * 레벨 초기화 팝업의 주황 버튼 '쿠키 레벨 초기화' (0.495W, 아래 0.212W)
+        //  * 스테퍼: − (0.457W, 0.495W) / 숫자 (0.602W, 0.495W) / + (0.726W, 0.495W) / 최대 (0.850W, 0.495W)
+        //  * 레벨업 버튼 (0.660W, 아래 0.350W) — 1.15초 이상 길게 누르면 스테퍼가 열린다
+        //  * 키보드 확인 (0.886W, 1.262W)  ※ ACTION_SET_TEXT 실패 시 폴백
+        //  * 던전 메뉴 배너 (0.50W, 0.595W) / 입장 화면 '도전하기' (0.50W, 아래 0.357W) /
+        //    BATTLE OVER! 결과 화면의 아래 가운데 주황 X (0.496W, 아래 0.0712W — 프리셋 X 와 같은 자리)
+        // -----------------------------------------------------------------
+        const val CD_COOKIE_NEXT_X = 0.958f
+        const val CD_COOKIE_NEXT_Y = 1.222f
+        const val CD_COOKIE_PREV_X = 0.044f
+        const val CD_COOKIE_PREV_Y = 1.224f
+        const val CD_LV_RESET_X = 0.925f
+        const val CD_LV_RESET_Y = 1.556f
+        const val CD_RESET_CONFIRM_X = 0.495f
+        const val CD_RESET_CONFIRM_FROM_BOTTOM = 0.212f
+        const val CD_STEP_MINUS_X = 0.457f
+        const val CD_STEP_MINUS_FROM_BOTTOM = 0.495f
+        const val CD_STEP_NUMBER_X = 0.602f
+        const val CD_STEP_NUMBER_FROM_BOTTOM = 0.495f
+        const val CD_STEP_PLUS_X = 0.726f
+        const val CD_STEP_PLUS_FROM_BOTTOM = 0.495f
+        const val CD_STEP_MAX_X = 0.850f
+        const val CD_STEP_MAX_FROM_BOTTOM = 0.495f
+        const val CD_LEVELUP_X = 0.660f
+        const val CD_LEVELUP_FROM_BOTTOM = 0.350f
+        const val CD_KEYPAD_CONFIRM_X = 0.886f
+        const val CD_KEYPAD_CONFIRM_Y = 1.262f
+        const val CD_DUNGEON_BANNER_X = 0.50f
+        const val CD_DUNGEON_BANNER_Y = 0.595f
+        const val CD_DUNGEON_START_X = 0.50f
+        const val CD_DUNGEON_START_FROM_BOTTOM = 0.357f
+        const val CD_DUNGEON_CLOSE_X = 0.496f
+        const val CD_DUNGEON_CLOSE_FROM_BOTTOM = 0.0712f
+        const val CD_LONG_PRESS_MS = 1150L
+
         // 탭 한 번 누르는 시간과 단계 사이 대기(ms)
         const val TAP_HOLD_MS = 60L
         const val PRESET_STEP1_DELAY_MS = 650L       // ① 쿠키 탭 → 쿠키 화면이 뜰 때까지
@@ -234,6 +278,78 @@ class AutoMoveAccessibilityService : AccessibilityService() {
             val svc = instance ?: return false
             return svc.performTap(x, y, holdMs, onDone)
         }
+
+        /**
+         * 화면의 (x, y) 픽셀 자리를 holdMs 동안 길게 누른다 (기본 1150ms).
+         * '레벨업' 버튼을 길게 눌러 레벨 스테퍼(− [숫자] + 최대)를 여는 데 쓴다.
+         * 제스처는 같은 자리에 머문 채 holdMs 만큼 누르고 있는 StrokeDescription 하나다.
+         */
+        fun longPress(x: Float, y: Float, holdMs: Long = CD_LONG_PRESS_MS, onDone: (() -> Unit)? = null): Boolean {
+            val svc = instance ?: return false
+            return svc.performLongPress(x, y, holdMs, onDone)
+        }
+
+        /**
+         * 지금 포커스된 숫자 입력칸(레벨 스테퍼 숫자)에 text 를 넣는다 (접근성 ACTION_SET_TEXT).
+         * 접근성 서비스가 켜져 있고 입력칸을 찾았을 때만 true.
+         */
+        fun setTextOnFocusedInput(text: String): Boolean {
+            val svc = instance ?: return false
+            return svc.performSetText(text)
+        }
+
+        /** 화면에서 글자가 text 인(또는 그 글자를 가진) 눌러지는 요소를 찾아 누른다 (예: 키보드 '확인'). */
+        fun clickNodeWithText(text: String): Boolean {
+            val svc = instance ?: return false
+            return svc.performClickByText(text)
+        }
+
+        /** v6: 화면 위쪽 기준 (xW, yW) 픽셀 좌표 */
+        fun cdTopPoint(xFrac: Float, yFrac: Float, w: Float, h: Float): Point =
+            Point((xFrac * w).toInt(), (yFrac * w).toInt())
+
+        /** v6: 화면 아래쪽 기준 y = H − fromBottom·W 픽셀 좌표 */
+        fun cdBottomPoint(xFrac: Float, fromBottom: Float, w: Float, h: Float): Point =
+            Point((xFrac * w).toInt(), (h - fromBottom * w).toInt())
+
+        fun cookieNextPoint(w: Float, h: Float): Point =
+            cdTopPoint(CD_COOKIE_NEXT_X, CD_COOKIE_NEXT_Y, w, h)
+
+        fun cookiePrevPoint(w: Float, h: Float): Point =
+            cdTopPoint(CD_COOKIE_PREV_X, CD_COOKIE_PREV_Y, w, h)
+
+        fun cookieLvResetPoint(w: Float, h: Float): Point =
+            cdTopPoint(CD_LV_RESET_X, CD_LV_RESET_Y, w, h)
+
+        fun cookieResetConfirmPoint(w: Float, h: Float): Point =
+            cdBottomPoint(CD_RESET_CONFIRM_X, CD_RESET_CONFIRM_FROM_BOTTOM, w, h)
+
+        fun cookieStepMinusPoint(w: Float, h: Float): Point =
+            cdBottomPoint(CD_STEP_MINUS_X, CD_STEP_MINUS_FROM_BOTTOM, w, h)
+
+        fun cookieStepNumberPoint(w: Float, h: Float): Point =
+            cdBottomPoint(CD_STEP_NUMBER_X, CD_STEP_NUMBER_FROM_BOTTOM, w, h)
+
+        fun cookieStepPlusPoint(w: Float, h: Float): Point =
+            cdBottomPoint(CD_STEP_PLUS_X, CD_STEP_PLUS_FROM_BOTTOM, w, h)
+
+        fun cookieStepMaxPoint(w: Float, h: Float): Point =
+            cdBottomPoint(CD_STEP_MAX_X, CD_STEP_MAX_FROM_BOTTOM, w, h)
+
+        fun cookieLevelUpPoint(w: Float, h: Float): Point =
+            cdBottomPoint(CD_LEVELUP_X, CD_LEVELUP_FROM_BOTTOM, w, h)
+
+        fun cookieKeypadConfirmPoint(w: Float, h: Float): Point =
+            cdTopPoint(CD_KEYPAD_CONFIRM_X, CD_KEYPAD_CONFIRM_Y, w, h)
+
+        fun dungeonBannerPoint(w: Float, h: Float): Point =
+            cdTopPoint(CD_DUNGEON_BANNER_X, CD_DUNGEON_BANNER_Y, w, h)
+
+        fun dungeonStartPoint(w: Float, h: Float): Point =
+            cdBottomPoint(CD_DUNGEON_START_X, CD_DUNGEON_START_FROM_BOTTOM, w, h)
+
+        fun dungeonClosePoint(w: Float, h: Float): Point =
+            cdBottomPoint(CD_DUNGEON_CLOSE_X, CD_DUNGEON_CLOSE_FROM_BOTTOM, w, h)
 
         /**
          * 보스 프리셋 자동 전환 시퀀스 (약 2초).
@@ -530,6 +646,138 @@ class AutoMoveAccessibilityService : AccessibilityService() {
 
     /** 탭 제스처 자체는 콜백 없이 던진다 (시퀀스는 postDelayed 로 다음 단계를 이어 간다). */
     private fun tapRaw(x: Float, y: Float): Boolean = performTap(x, y, TAP_HOLD_MS, null)
+
+    /** 같은 자리를 holdMs 동안 길게 누르는 제스처 한 번 (레벨업 버튼 롱프레스 → 스테퍼). */
+    private fun performLongPress(x: Float, y: Float, holdMs: Long, onDone: (() -> Unit)?): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val size = screenSize()
+        val w = size.x.toFloat()
+        val h = size.y.toFloat()
+        if (w <= 0f || h <= 0f) return false
+        val tx = x.coerceIn(1f, w - 2f)
+        val ty = y.coerceIn(1f, h - 2f)
+        val path = Path().apply { moveTo(tx, ty) }
+        val hold = holdMs.coerceAtLeast(CD_LONG_PRESS_MS)
+        val stroke = GestureDescription.StrokeDescription(path, 0L, hold)
+        val gesture = GestureDescription.Builder()
+            .addStroke(stroke)
+            .build()
+        return try {
+            dispatchGesture(
+                gesture,
+                object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        onDone?.invoke()
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        onDone?.invoke()
+                    }
+                },
+                seqHandler
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "longPress dispatch failed", t)
+            false
+        }
+    }
+
+    /** 접근성 노드로 포커스된 입력칸(레벨 스테퍼 숫자칸)에 글자를 넣는다. */
+    private fun performSetText(text: String): Boolean {
+        return try {
+            val root = rootInActiveWindow ?: return false
+            val node = findEditableNode(root, 0) ?: return false
+            try {
+                if (!node.isFocused) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            } catch (_: Throwable) {
+            }
+            val args = Bundle()
+            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        } catch (t: Throwable) {
+            Log.w(TAG, "setText failed", t)
+            false
+        }
+    }
+
+    private fun findEditableNode(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+        if (node == null || depth > 14) return null
+        val editable = try {
+            node.isEditable
+        } catch (_: Throwable) {
+            false
+        }
+        if (editable) return node
+        val count = try {
+            node.childCount
+        } catch (_: Throwable) {
+            0
+        }
+        for (i in 0 until count) {
+            val child = try {
+                node.getChild(i)
+            } catch (_: Throwable) {
+                null
+            }
+            val found = findEditableNode(child, depth + 1)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    /** 화면 글자가 text 인 눌러지는 요소(또는 그 글자의 눌러지는 부모)를 찾아 클릭한다. */
+    private fun performClickByText(text: String): Boolean {
+        return try {
+            val root = rootInActiveWindow ?: return false
+            val target = findClickableByText(root, text, 0) ?: return false
+            target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        } catch (t: Throwable) {
+            Log.w(TAG, "clickByText failed", t)
+            false
+        }
+    }
+
+    private fun findClickableByText(node: AccessibilityNodeInfo?, text: String, depth: Int): AccessibilityNodeInfo? {
+        if (node == null || depth > 24) return null
+        val flat = try {
+            (node.text?.toString() ?: "").replace(Regex("\\s+"), "")
+        } catch (_: Throwable) {
+            ""
+        }
+        val desc = try {
+            (node.contentDescription?.toString() ?: "").replace(Regex("\\s+"), "")
+        } catch (_: Throwable) {
+            ""
+        }
+        if (flat.contains(text) || desc.contains(text)) {
+            try {
+                if (node.isClickable) return node
+                var p = node.parent
+                var up = 0
+                while (p != null && up < 4) {
+                    if (p.isClickable) return p
+                    p = p.parent
+                    up++
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        val count = try {
+            node.childCount
+        } catch (_: Throwable) {
+            0
+        }
+        for (i in 0 until count) {
+            val child = try {
+                node.getChild(i)
+            } catch (_: Throwable) {
+                null
+            }
+            val found = findClickableByText(child, text, depth + 1)
+            if (found != null) return found
+        }
+        return null
+    }
 
     private fun performSwitchPresetSequence(presetNumber: Int, afterClose: (() -> Unit)?): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false

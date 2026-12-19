@@ -54,6 +54,11 @@ class OverlayService : Service() {
         const val ACTION_PARTTIME_TEST = "com.chunseongjun.crumbleoverlay.action.PARTTIME_TEST"
         const val ACTION_ARENA_TEST = "com.chunseongjun.crumbleoverlay.action.ARENA_TEST"
         const val ACTION_ARENA_STOP = "com.chunseongjun.crumbleoverlay.action.ARENA_STOP"
+        const val ACTION_COOKIE_BACKUP = "com.chunseongjun.crumbleoverlay.action.COOKIE_BACKUP"
+        const val ACTION_COOKIE_APPLY_RANK = "com.chunseongjun.crumbleoverlay.action.COOKIE_APPLY_RANK"
+        const val ACTION_COOKIE_RESTORE = "com.chunseongjun.crumbleoverlay.action.COOKIE_RESTORE"
+        const val ACTION_CRUMBLE_FULL = "com.chunseongjun.crumbleoverlay.action.CRUMBLE_FULL"
+        const val ACTION_CRUMBLE_STOP = "com.chunseongjun.crumbleoverlay.action.CRUMBLE_STOP"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
 
@@ -323,6 +328,68 @@ class OverlayService : Service() {
         private const val AR_AFTER_TAP_MS = 900L
         private const val AR_BATTLE_POLL_MS = 2000L
         private const val AR_BATTLE_MAX_POLLS = 30
+
+        // -----------------------------------------------------------------
+        // 쿠키 레벨 백업 · 공격력 1~40위 세팅 · 크럼블 던전 자동 · 원래대로 복구 (v6 · 기본 OFF)
+        //  ① 백업: 쿠키 상세 화면에서 > 화살표로 넘기며 이름·레벨·공격력 OCR → Prefs JSON 스냅샷
+        //  ② 1~40위 세팅: 백업 확인 → 순위별 쿠키를 찾아 Lv 초기화(Lv 아이콘 → 쿠키 레벨 초기화)
+        //     → 레벨업 버튼 길게 눌러 스테퍼 → 5레벨씩 상승(오버슈트 시 1레벨씩 미세조정)
+        //  ③ 크럼블 던전: 입장 화면 열쇠(N/5)를 읽어 0/5 까지 도전하기 → BATTLE OVER! → 아래 가운데 X
+        //  ④ 원클릭 풀코스: 백업 → 세팅 → 던전 → 원래 레벨 복구
+        //  ⑤ 복구: 백업 스냅샷의 원래 레벨로 쿠키를 한 마리씩 되돌린다
+        //
+        //  * OCR 박스 (위에서부터 W 기준, 프레임 420x902·스크린샷 955x2048 실측)
+        //      이름 배너 x 0.14~0.88W, y 1.14~1.32W
+        //      Level 행  x 0.60~0.88W, y 1.515~1.605W   ("Level 140/140")
+        //      공격력 행 x 0.16~0.36W, y 1.625~1.705W   (검 아이콘 줄 "30.27M")
+        //  * OCR 박스 (아래에서부터 k·W): 레벨 초기화 팝업 x 0.06~0.94W, k 0.58~0.15W /
+        //      스테퍼 숫자 x 0.50~0.68W, k 0.55~0.425W / 도전하기 버튼 x 0.28~0.72W, k 0.43~0.27W
+        //  * 탭 좌표는 AutoMoveAccessibilityService 의 CD_* 상수 (cookieNextPoint · cookieLvResetPoint …)
+        // -----------------------------------------------------------------
+        private const val VD_NAME_X0 = 0.14
+        private const val VD_NAME_Y0 = 1.14
+        private const val VD_NAME_X1 = 0.88
+        private const val VD_NAME_Y1 = 1.32
+        private const val VD_LEVEL_X0 = 0.60
+        private const val VD_LEVEL_Y0 = 1.515
+        private const val VD_LEVEL_X1 = 0.88
+        private const val VD_LEVEL_Y1 = 1.605
+        private const val VD_ATK_X0 = 0.16
+        private const val VD_ATK_Y0 = 1.625
+        private const val VD_ATK_X1 = 0.36
+        private const val VD_ATK_Y1 = 1.705
+        private const val VD_POPUP_X0 = 0.06
+        private const val VD_POPUP_X1 = 0.94
+        private const val VD_POPUP_KTOP = 0.58
+        private const val VD_POPUP_KBOT = 0.15
+        private const val VD_STEPPER_X0 = 0.50
+        private const val VD_STEPPER_X1 = 0.68
+        private const val VD_STEPPER_KTOP = 0.55
+        private const val VD_STEPPER_KBOT = 0.425
+        private const val VD_KEYS_X0 = 0.28
+        private const val VD_KEYS_X1 = 0.72
+        private const val VD_KEYS_KTOP = 0.43
+        private const val VD_KEYS_KBOT = 0.27
+        private const val VD_TICK_MS = 5000L
+        private const val VD_INTERVAL_MS = 20000L
+        private const val VD_LONG_PRESS_MS = 1150L
+        private const val VD_AFTER_NEXT_MS = 750L
+        private const val VD_AFTER_RESET_ICON_MS = 750L
+        private const val VD_AFTER_RESET_CONFIRM_MS = 1100L
+        private const val VD_AFTER_STEPPER_OPEN_MS = 500L
+        private const val VD_AFTER_FIELD_TAP_MS = 800L
+        private const val VD_AFTER_CONFIRM_MS = 650L
+        private const val VD_AFTER_LEVELUP_MS = 1300L
+        private const val VD_LEVELUP_POLL_MS = 1200L
+        private const val VD_LEVELUP_MAX_POLLS = 8
+        private const val VD_BATTLE_POLL_MS = 2500L
+        private const val VD_BATTLE_MAX_POLLS = 40
+        private const val VD_DUNGEON_RETRIES = 3
+        private const val VD_MAX_TRAVERSE = 150
+        private const val VD_STEPPER_MAX_TAPS = 60
+        private const val VD_STEPPER_DEFAULT = 20
+        private const val VD_MAX_STEPS_PER_COOKIE = 60
+        private const val VD_OCR_RETRIES = 2
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -516,6 +583,41 @@ class OverlayService : Service() {
     private var arInfoTicketText = ""
     private var arInfoBtnText = ""
 
+    // ---- 쿠키 레벨 백업 · 1~40위 세팅 · 크럼블 던전 자동 · 원래대로 복구 (v6) 상태 (메인 스레드에서만 읽고 쓴다) ----
+    private enum class VdJob { NONE, BACKUP, APPLY, DUNGEON, RESTORE, FULL }
+    private enum class VdPhase { IDLE, BACKUP, APPLY, DUNGEON, RESTORE }
+
+    private var vdRunning = false
+    private var vdGen = 0
+    private var vdJob = VdJob.NONE
+    private var vdPhase = VdPhase.IDLE
+    private var vdLastAttemptAt = 0L
+    private var vdBackupMap: LinkedHashMap<String, Int> = LinkedHashMap()
+    private var vdVisitedNames: LinkedHashSet<String> = LinkedHashSet()
+    private var vdBackupCount = 0
+    private var vdRank = 1
+    private var vdRankDone = 0
+    private var vdRestoreDone = 0
+    private var vdRestoreChanged = 0
+    private var vdDungeonRuns = 0
+    private var vdRetries = 0
+    private var vdFindTaps = 0
+    private var vdSteps = 0
+    private var vdCurLevel = 1
+    private var vdCurAtk: Double? = null
+    private var vdPrevAtk: Double? = null
+    private var vdLastGoodLevel = 0
+    private var vdStepSize = CookieRankEngine.STEP_COARSE
+    private var vdWaitLevel = -1
+    private var vdWaitFromLevel = -1
+    private var vdLevelPolls = 0
+    private var vdResetTries = 0
+    private var vdBattlePolls = 0
+    private var vdChallengeTapped = false
+    private var vdDungeonRetries = 0
+    private var vdStepperTapLeft = 0
+    private var vdStepperTapDir = 0
+
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
             Log.i(TAG, "MediaProjection stopped")
@@ -556,6 +658,13 @@ class OverlayService : Service() {
         } else if (key == Prefs.KEY_ARENA_STATUS || key == Prefs.KEY_ARENA_USE_DIAMOND ||
             key == Prefs.KEY_ARENA_MAX_REFRESH
         ) {
+            refreshOverlay()
+        } else if (key == Prefs.KEY_CRUMBLE_DUNGEON_AUTO) {
+            if (!Prefs.isCrumbleDungeonAutoEnabled(prefs) && vdRunning && vdJob == VdJob.DUNGEON) {
+                stopVd("스위치 꺼짐")
+            }
+            refreshOverlay()
+        } else if (key == Prefs.KEY_COOKIE_RANK_STATUS || key == Prefs.KEY_COOKIE_RANK_BACKUP) {
             refreshOverlay()
         }
     }
@@ -642,6 +751,17 @@ class OverlayService : Service() {
             if (!next) stopArena("오버레이에서 끔")
             refreshOverlay()
         }
+
+        override fun onCookieDungeonToggle() {
+            val next = !Prefs.isCrumbleDungeonAutoEnabled(prefs)
+            prefs.edit().putBoolean(Prefs.KEY_CRUMBLE_DUNGEON_AUTO, next).apply()
+            if (!next && vdRunning && vdJob == VdJob.DUNGEON) stopVd("오버레이에서 끔")
+            refreshOverlay()
+        }
+
+        override fun onCookieStop() {
+            stopVd("오버레이에서 즉시 중지")
+        }
     }
 
     private val captureRunnable = object : Runnable {
@@ -708,6 +828,19 @@ class OverlayService : Service() {
         }
     }
 
+    /** 5초마다 크럼블 던전 자동(v6)이 시작할 때가 됐는지 확인한다. */
+    private val dungeonTickRunnable = object : Runnable {
+        override fun run() {
+            if (!running) return
+            try {
+                maybeAutoDungeon()
+            } catch (t: Throwable) {
+                Log.w(TAG, "dungeon tick failed", t)
+            }
+            if (running) mainHandler.postDelayed(this, VD_TICK_MS)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs.get(this)
@@ -768,6 +901,42 @@ class OverlayService : Service() {
             }
             ACTION_ARENA_STOP -> {
                 mainHandler.post { stopArena("앱에서 즉시 중지") }
+                return START_NOT_STICKY
+            }
+            ACTION_COOKIE_BACKUP -> {
+                if (running) {
+                    mainHandler.post { startVdJob(VdJob.BACKUP, true) }
+                } else {
+                    setStatus(getString(R.string.crumbs_status_need_capture))
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_COOKIE_APPLY_RANK -> {
+                if (running) {
+                    mainHandler.post { startVdJob(VdJob.APPLY, true) }
+                } else {
+                    setStatus(getString(R.string.crumbs_status_need_capture))
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_COOKIE_RESTORE -> {
+                if (running) {
+                    mainHandler.post { startVdJob(VdJob.RESTORE, true) }
+                } else {
+                    setStatus(getString(R.string.crumbs_status_need_capture))
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_CRUMBLE_FULL -> {
+                if (running) {
+                    mainHandler.post { startVdJob(VdJob.FULL, true) }
+                } else {
+                    setStatus(getString(R.string.crumbs_status_need_capture))
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_CRUMBLE_STOP -> {
+                mainHandler.post { stopVd("앱에서 즉시 중지") }
                 return START_NOT_STICKY
             }
             ACTION_START -> {
@@ -970,6 +1139,11 @@ class OverlayService : Service() {
         arRunning = false
         arGen++
         arLastAttemptAt = 0L
+        vdRunning = false
+        vdJob = VdJob.NONE
+        vdPhase = VdPhase.IDLE
+        vdGen++
+        vdLastAttemptAt = 0L
         prefs.edit().putBoolean(Prefs.KEY_RUNNING, true).apply()
         setStatus("")
         refreshOverlay()
@@ -978,6 +1152,7 @@ class OverlayService : Service() {
         mainHandler.postDelayed(fullAutoTickRunnable, FA_TICK_MS)
         mainHandler.postDelayed(partTimeTickRunnable, PT_TICK_MS)
         mainHandler.postDelayed(arenaTickRunnable, AR_TICK_MS)
+        mainHandler.postDelayed(dungeonTickRunnable, VD_TICK_MS)
     }
 
     private fun dpOf(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -994,6 +1169,7 @@ class OverlayService : Service() {
         val wasFull = fullAutoRunning
         val wasPt = ptRunning
         val wasAr = arRunning
+        val wasVd = vdRunning
         crumbsRunning = false
         crumbsSlot = 1
         crumbsCollected = 0
@@ -1006,8 +1182,12 @@ class OverlayService : Service() {
         ptGen++
         arRunning = false
         arGen++
-        // 시퀀스 잠금이 남아 있지 않게 푼다 (수거/풀자동/아르바이트/아레나 중이었을 때만 접근성 서비스 잠금도 풀어 준다)
-        if (wasCrumbs || wasFull || wasPt || wasAr) AutoMoveAccessibilityService.endSequence()
+        vdRunning = false
+        vdJob = VdJob.NONE
+        vdPhase = VdPhase.IDLE
+        vdGen++
+        // 시퀀스 잠금이 남아 있지 않게 푼다 (수거/풀자동/아르바이트/아레나/v6 중이었을 때만 접근성 서비스 잠금도 풀어 준다)
+        if (wasCrumbs || wasFull || wasPt || wasAr || wasVd) AutoMoveAccessibilityService.endSequence()
         crumbsGen++
         workerHandler?.removeCallbacksAndMessages(null)
         workerHandler = null
@@ -1357,7 +1537,7 @@ class OverlayService : Service() {
             Log.i(TAG, "boss action skipped: accessibility service not connected")
             return
         }
-        if (crumbsRunning || fullAutoRunning || ptRunning || arRunning ||
+        if (crumbsRunning || fullAutoRunning || ptRunning || arRunning || vdRunning ||
             AutoMoveAccessibilityService.isSwitchSequenceRunning()
         ) {
             Log.i(TAG, "boss action skipped: another sequence running")
@@ -5000,6 +5180,930 @@ class OverlayService : Service() {
         }
 
     // ---------------------------------------------------------------------
+    // 쿠키 레벨 백업 · 공격력 1~40위 세팅 · 크럼블 던전 자동 · 원래대로 복구 (v6)
+    //   모든 지연/캡처 콜백은 세대 토큰(gen)이 살아 있을 때만 이어 간다.
+    // ---------------------------------------------------------------------
+
+    private fun vdIsActive(gen: Int): Boolean = vdRunning && gen == vdGen
+
+    private fun vdStatusLine(message: String): String {
+        val time = SimpleDateFormat("HH:mm", Locale.KOREA).format(Date(System.currentTimeMillis()))
+        return "백업 " + vdBackupCount + " · 세팅 " + vdRankDone + "/40 · 던전 " + vdDungeonRuns +
+            "회 · 복구 " + vdRestoreChanged + " · " + time + " " + message
+    }
+
+    private fun vdSetStatus(message: String) {
+        try {
+            Prefs.setCookieRankStatus(prefs, vdStatusLine(message))
+        } catch (_: Throwable) {
+        }
+        refreshOverlay()
+    }
+
+    /** OCR 박스 (화면 위에서부터 W 비율) */
+    private fun vdBoxTop(x0: Double, y0: Double, x1: Double, y1: Double): IntArray {
+        val w = screenW
+        return intArrayOf((x0 * w).toInt(), (y0 * w).toInt(), (x1 * w).toInt(), (y1 * w).toInt())
+    }
+
+    /** OCR 박스 (화면 아래에서부터 k·W 비율) */
+    private fun vdBoxBottom(x0: Double, kTop: Double, x1: Double, kBot: Double): IntArray {
+        val w = screenW
+        val h = screenH
+        return intArrayOf((x0 * w).toInt(), (h - kTop * w).toInt(), (x1 * w).toInt(), (h - kBot * w).toInt())
+    }
+
+    private fun vdTapPoint(pt: Point, gen: Int): Boolean {
+        if (!vdIsActive(gen)) return false
+        val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+        if (!ok) vdFinish(getString(R.string.crumbs_tap_failed))
+        return ok
+    }
+
+    private fun vdOcrBox(
+        gen: Int,
+        delayMs: Long,
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+        scale: Int,
+        action: (String) -> Unit
+    ) {
+        if (!vdIsActive(gen)) return
+        mainHandler.postDelayed({
+            if (!vdIsActive(gen)) return@postDelayed
+            captureRegionNow(x0, y0, x1, y1, scale) { bmp ->
+                vdOcrRaw(bmp, gen) { text -> action(text) }
+            }
+        }, delayMs)
+    }
+
+    private fun vdOcrRaw(bmp: Bitmap?, gen: Int, done: (String) -> Unit) {
+        if (!vdIsActive(gen)) {
+            bmp?.recycle()
+            return
+        }
+        if (bmp == null) {
+            done("")
+            return
+        }
+        val rec = recognizer
+        if (rec == null) {
+            bmp.recycle()
+            done("")
+            return
+        }
+        try {
+            rec.process(InputImage.fromBitmap(bmp, 0))
+                .addOnSuccessListener { result -> if (vdIsActive(gen)) done(result.text) }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "v6 region ocr failed", e)
+                    if (vdIsActive(gen)) done("")
+                }
+                .addOnCompleteListener { bmp.recycle() }
+        } catch (t: Throwable) {
+            Log.w(TAG, "v6 region ocr start failed", t)
+            bmp.recycle()
+            if (vdIsActive(gen)) done("")
+        }
+    }
+
+    private fun vdReadBox(gen: Int, delayMs: Long, box: IntArray, scale: Int, done: (String) -> Unit) {
+        vdOcrBox(gen, delayMs, box[0], box[1], box[2], box[3], scale, done)
+    }
+
+    /** 쿠키 이름 배너만 OCR (순위 찾기용) */
+    private fun vdNameProbe(gen: Int, delayMs: Long, done: (String) -> Unit) {
+        if (!vdIsActive(gen)) return
+        val box = vdBoxTop(VD_NAME_X0, VD_NAME_Y0, VD_NAME_X1, VD_NAME_Y1)
+        vdReadBox(gen, delayMs, box, 2) { text ->
+            if (vdIsActive(gen)) done(CookieRankEngine.cleanRawName(text))
+        }
+    }
+
+    /** Level 행만 OCR → 현재 레벨 (못 읽으면 -1) */
+    private fun vdLevelProbe(gen: Int, delayMs: Long, done: (Int) -> Unit) {
+        if (!vdIsActive(gen)) return
+        val box = vdBoxTop(VD_LEVEL_X0, VD_LEVEL_Y0, VD_LEVEL_X1, VD_LEVEL_Y1)
+        vdReadBox(gen, delayMs, box, 3) { text ->
+            if (vdIsActive(gen)) done(CookieRankEngine.parseLevel(text) ?: -1)
+        }
+    }
+
+    /** Level 행 + 공격력 행 OCR → (레벨, 공격력) */
+    private fun vdAtkLevelProbe(gen: Int, delayMs: Long, done: (Int, Double?) -> Unit) {
+        if (!vdIsActive(gen)) return
+        val lbox = vdBoxTop(VD_LEVEL_X0, VD_LEVEL_Y0, VD_LEVEL_X1, VD_LEVEL_Y1)
+        vdReadBox(gen, delayMs, lbox, 3) { ltext ->
+            if (!vdIsActive(gen)) return@vdReadBox
+            val lvl = CookieRankEngine.parseLevel(ltext) ?: -1
+            val abox = vdBoxTop(VD_ATK_X0, VD_ATK_Y0, VD_ATK_X1, VD_ATK_Y1)
+            vdReadBox(gen, 60, abox, 3) { atext ->
+                if (vdIsActive(gen)) done(lvl, CookieRankEngine.parseAttack(atext))
+            }
+        }
+    }
+
+    /** 쿠키 상세 화면: 이름 + 레벨 + 공격력 OCR (백업·복구용) */
+    private fun vdDetailProbe(gen: Int, delayMs: Long, done: (String, Int, Double?) -> Unit) {
+        if (!vdIsActive(gen)) return
+        val nbox = vdBoxTop(VD_NAME_X0, VD_NAME_Y0, VD_NAME_X1, VD_NAME_Y1)
+        vdReadBox(gen, delayMs, nbox, 2) { ntext ->
+            if (!vdIsActive(gen)) return@vdReadBox
+            val name = CookieRankEngine.cleanRawName(ntext)
+            val lbox = vdBoxTop(VD_LEVEL_X0, VD_LEVEL_Y0, VD_LEVEL_X1, VD_LEVEL_Y1)
+            vdReadBox(gen, 50, lbox, 3) { ltext ->
+                if (!vdIsActive(gen)) return@vdReadBox
+                val lvl = CookieRankEngine.parseLevel(ltext) ?: -1
+                val abox = vdBoxTop(VD_ATK_X0, VD_ATK_Y0, VD_ATK_X1, VD_ATK_Y1)
+                vdReadBox(gen, 50, abox, 3) { atext ->
+                    if (vdIsActive(gen)) done(name, lvl, CookieRankEngine.parseAttack(atext))
+                }
+            }
+        }
+    }
+
+    /** 5초 틱: 크럼블 던전 자동이 켜져 있고 접근성·화면 인식이 준비됐으면 한 바퀴 시작 */
+    private fun maybeAutoDungeon() {
+        if (!running || vdRunning) return
+        if (!Prefs.isCrumbleDungeonAutoEnabled(prefs)) return
+        if (!AutoMoveAccessibilityService.isRunning()) return
+        val now = System.currentTimeMillis()
+        if (vdLastAttemptAt > 0L && now - vdLastAttemptAt < VD_INTERVAL_MS) return
+        startVdJob(VdJob.DUNGEON, false)
+    }
+
+    private fun startVdJob(job: VdJob, manual: Boolean) {
+        if (!running) {
+            if (manual) setStatus(getString(R.string.crumbs_status_need_capture))
+            return
+        }
+        if (vdRunning) return
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            if (manual) vdSetStatus(getString(R.string.crumbs_need_accessibility))
+            return
+        }
+        if ((job == VdJob.APPLY || job == VdJob.RESTORE) &&
+            !CookieRankEngine.isValidBackup(Prefs.cookieRankBackup(prefs))
+        ) {
+            vdSetStatus(getString(R.string.vd_need_backup))
+            return
+        }
+        if (!AutoMoveAccessibilityService.tryBeginSequence()) {
+            Log.i(TAG, "v6 skipped: another sequence running")
+            if (manual) vdSetStatus(getString(R.string.crumbs_sequence_busy))
+            return
+        }
+        if (screenW <= 0 || screenH <= 0) {
+            AutoMoveAccessibilityService.endSequence()
+            return
+        }
+        vdRunning = true
+        vdJob = job
+        vdPhase = VdPhase.IDLE
+        vdGen++
+        val gen = vdGen
+        vdRetries = 0
+        vdFindTaps = 0
+        vdSteps = 0
+        vdRank = 1
+        vdRankDone = 0
+        vdRestoreDone = 0
+        vdRestoreChanged = 0
+        vdDungeonRuns = 0
+        vdChallengeTapped = false
+        vdBattlePolls = 0
+        vdDungeonRetries = 0
+        vdVisitedNames.clear()
+        vdBackupMap = LinkedHashMap(Prefs.cookieRankBackup(prefs))
+        vdBackupCount = vdBackupMap.size
+        when (job) {
+            VdJob.BACKUP -> {
+                vdPhase = VdPhase.BACKUP
+                vdBackupMap = LinkedHashMap()
+                vdBackupCount = 0
+                vdSetStatus("① 레벨 백업 시작 · 쿠키 상세 화면 확인")
+                vdBackupProbe(gen, 0)
+            }
+            VdJob.APPLY -> {
+                vdSetStatus("② 1~40위 세팅 시작")
+                vdBeginApply(gen)
+            }
+            VdJob.RESTORE -> {
+                vdSetStatus("⑤ 원래 레벨 복구 시작")
+                vdBeginRestore(gen)
+            }
+            VdJob.DUNGEON -> {
+                vdSetStatus("③ 던전 자동 시작 · 화면 확인")
+                vdBeginDungeon(gen)
+            }
+            VdJob.FULL -> {
+                vdPhase = VdPhase.BACKUP
+                vdBackupMap = LinkedHashMap()
+                vdBackupCount = 0
+                vdSetStatus("④ 풀코스 시작 · ① 레벨 백업")
+                vdBackupProbe(gen, 0)
+            }
+            else -> {
+                AutoMoveAccessibilityService.endSequence()
+                vdRunning = false
+            }
+        }
+    }
+
+    /** 즉시 중지: 진행 중인 작업을 끊고 시퀀스 잠금을 푼다. */
+    private fun stopVd(reason: String) {
+        val wasRunning = vdRunning
+        vdRunning = false
+        vdGen++
+        vdPhase = VdPhase.IDLE
+        vdJob = VdJob.NONE
+        if (wasRunning) AutoMoveAccessibilityService.endSequence()
+        vdLastAttemptAt = System.currentTimeMillis()
+        try {
+            Prefs.setCookieRankStatus(prefs, vdStatusLine("중지 (" + reason + ")"))
+        } catch (_: Throwable) {
+        }
+        Log.i(TAG, "v6 stopped: " + reason)
+        refreshOverlay()
+    }
+
+    private fun vdFinish(message: String) {
+        if (!vdRunning) return
+        vdRunning = false
+        vdGen++
+        vdPhase = VdPhase.IDLE
+        vdJob = VdJob.NONE
+        AutoMoveAccessibilityService.endSequence()
+        vdLastAttemptAt = System.currentTimeMillis()
+        try {
+            Prefs.setCookieRankStatus(prefs, vdStatusLine(message))
+        } catch (_: Throwable) {
+        }
+        Log.i(TAG, "v6 finished: " + vdStatusLine(message))
+        refreshOverlay()
+    }
+
+    /** 한 단계(백업/세팅/던전/복구)가 끝났을 때. 풀코스면 ok 일 때만 다음 단계로 이어 간다. */
+    private fun vdPhaseDone(gen: Int, message: String, ok: Boolean = true) {
+        if (!vdIsActive(gen)) return
+        if (ok && vdJob == VdJob.FULL) {
+            when (vdPhase) {
+                VdPhase.BACKUP -> {
+                    vdSetStatus(message + " → ② 1~40위 세팅")
+                    vdBeginApply(gen)
+                    return
+                }
+                VdPhase.APPLY -> {
+                    vdSetStatus(message + " → ③ 크럼블 던전")
+                    vdBeginDungeon(gen)
+                    return
+                }
+                VdPhase.DUNGEON -> {
+                    vdSetStatus(message + " → ⑤ 원래 레벨 복구")
+                    vdBeginRestore(gen)
+                    return
+                }
+                else -> {
+                }
+            }
+        }
+        vdFinish(message)
+    }
+
+    // ---- ① 백업 ----
+
+    private fun vdBackupProbe(gen: Int, delayMs: Long) {
+        if (!vdIsActive(gen)) return
+        vdDetailProbe(gen, delayMs) { name, level, atk ->
+            if (!vdIsActive(gen)) return@vdDetailProbe
+            val matched = CookieRankEngine.matchCookie(name)
+            val key = if (matched != null) matched.name else CookieRankEngine.cleanRawName(name)
+            Log.i(
+                TAG,
+                "v6 backup probe: name=" + name + " rank=" + (matched?.rank ?: 0) + " level=" + level + " atk=" + atk
+            )
+            if (key.length < 2 || level !in 1..CookieRankEngine.MAX_LEVEL) {
+                if (vdRetries < VD_OCR_RETRIES) {
+                    vdRetries++
+                    vdBackupProbe(gen, 600)
+                } else if (vdBackupMap.isEmpty()) {
+                    vdPhaseDone(
+                        gen,
+                        "쿠키 상세 화면이 아니거나 이름·레벨을 못 읽음 · 쿠키 상세 화면을 열고 다시 시도해 주세요",
+                        false
+                    )
+                } else {
+                    Prefs.saveCookieRankBackup(prefs, vdBackupMap)
+                    vdBackupCount = vdBackupMap.size
+                    vdPhaseDone(gen, "① 쿠키 " + vdBackupCount + "명 백업 완료 (이름/레벨을 못 읽어 멈춤)")
+                }
+                return@vdDetailProbe
+            }
+            vdRetries = 0
+            val norm = CookieRankEngine.normalizeName(key)
+            if (vdVisitedNames.contains(norm)) {
+                // 한 바퀴 돌아 시작 쿠키로 돌아옴 (또는 마지막 쿠키에서 > 가 안 넘어감)
+                Prefs.saveCookieRankBackup(prefs, vdBackupMap)
+                vdBackupCount = vdBackupMap.size
+                vdPhaseDone(gen, "① 쿠키 " + vdBackupCount + "명 백업 완료")
+                return@vdDetailProbe
+            }
+            vdVisitedNames.add(norm)
+            vdBackupMap[key] = level
+            vdBackupCount = vdBackupMap.size
+            vdSetStatus("① 백업 " + vdBackupCount + "명 · " + name.take(14) + " Lv." + level)
+            if (vdBackupCount >= VD_MAX_TRAVERSE) {
+                Prefs.saveCookieRankBackup(prefs, vdBackupMap)
+                vdPhaseDone(gen, "① 쿠키 " + vdBackupCount + "명 백업 완료")
+                return@vdDetailProbe
+            }
+            val pt = AutoMoveAccessibilityService.cookieNextPoint(screenW.toFloat(), screenH.toFloat())
+            if (!vdTapPoint(pt, gen)) return@vdDetailProbe
+            vdBackupProbe(gen, VD_AFTER_NEXT_MS)
+        }
+    }
+
+    // ---- ② 1~40위 세팅 ----
+
+    private fun vdBeginApply(gen: Int) {
+        if (!vdIsActive(gen)) return
+        vdPhase = VdPhase.APPLY
+        vdRank = 1
+        vdRankDone = 0
+        vdPrevAtk = null
+        vdFindTaps = 0
+        vdVisitedNames.clear()
+        vdRetries = 0
+        vdSetStatus("② 1~40위 세팅 시작 · 1위 쿠키 찾기")
+        vdApplyFind(gen, 0)
+    }
+
+    private fun vdApplyFind(gen: Int, delayMs: Long) {
+        if (!vdIsActive(gen)) return
+        if (vdRank > CookieRankEngine.RANK_COUNT) {
+            vdPhaseDone(gen, "② 1~40위 세팅 완료")
+            return
+        }
+        vdNameProbe(gen, delayMs) { name ->
+            if (!vdIsActive(gen)) return@vdNameProbe
+            val norm = CookieRankEngine.normalizeName(name)
+            if (norm.length < 2) {
+                if (vdRetries < VD_OCR_RETRIES) {
+                    vdRetries++
+                    vdApplyFind(gen, 500)
+                } else {
+                    vdPhaseDone(gen, "② 쿠키 이름을 못 읽어 멈춤 · 쿠키 상세 화면을 확인해 주세요", false)
+                }
+                return@vdNameProbe
+            }
+            vdRetries = 0
+            val rank = CookieRankEngine.rankOf(name)
+            if (rank == vdRank) {
+                vdFindTaps = 0
+                vdVisitedNames.clear()
+                vdSetStatus("② " + vdRank + "위 " + CookieRankEngine.nameByRank(vdRank) + " 찾음 · Lv.1 초기화")
+                vdApplyReset(gen, 120)
+                return@vdNameProbe
+            }
+            if (vdVisitedNames.contains(norm)) {
+                vdPhaseDone(gen, "② " + vdRank + "위 쿠키가 목록에 없어 멈춤 (" + vdRankDone + "/40 완료)", false)
+                return@vdNameProbe
+            }
+            vdVisitedNames.add(norm)
+            if (vdFindTaps >= VD_MAX_TRAVERSE) {
+                vdPhaseDone(gen, "② " + vdRank + "위 쿠키를 찾지 못해 멈춤 (" + vdRankDone + "/40 완료)", false)
+                return@vdNameProbe
+            }
+            vdFindTaps++
+            val pt = AutoMoveAccessibilityService.cookieNextPoint(screenW.toFloat(), screenH.toFloat())
+            if (!vdTapPoint(pt, gen)) return@vdNameProbe
+            vdApplyFind(gen, VD_AFTER_NEXT_MS)
+        }
+    }
+
+    /** 고른 쿠키를 Lv.1 로 초기화하고 (Lv 아이콘 → 팝업 확인) 레벨·공격력을 다시 읽는다. */
+    private fun vdApplyReset(gen: Int, delayMs: Long) {
+        if (!vdIsActive(gen)) return
+        vdResetTapAndConfirm(gen, delayMs, 0) { ok ->
+            if (!vdIsActive(gen)) return@vdResetTapAndConfirm
+            if (!ok) {
+                vdPhaseDone(gen, "② 레벨 초기화 팝업을 찾지 못해 멈춤", false)
+                return@vdResetTapAndConfirm
+            }
+            vdAtkLevelProbe(gen, 120) { level, atk ->
+                if (!vdIsActive(gen)) return@vdAtkLevelProbe
+                Log.i(TAG, "v6 reset done rank=" + vdRank + " level=" + level + " atk=" + atk)
+                if (level > 1 && vdResetTries < 1) {
+                    vdResetTries++
+                    vdApplyReset(gen, 250)
+                    return@vdAtkLevelProbe
+                }
+                vdResetTries = 0
+                vdCurLevel = if (level in 1..CookieRankEngine.MAX_LEVEL) level else 1
+                vdCurAtk = atk
+                vdLastGoodLevel = 0
+                vdStepSize = CookieRankEngine.STEP_COARSE
+                vdSteps = 0
+                vdRetries = 0
+                vdSetStatus(
+                    "② " + vdRank + "위 Lv." + vdCurLevel + " · 공격력 " +
+                        CookieRankEngine.formatPower(atk) + " → 목표 계산"
+                )
+                vdApplyStep(gen, 120)
+            }
+        }
+    }
+
+    /** Lv 초기화 아이콘을 누르고 레벨 초기화 팝업(쿠키 레벨 초기화)이 뜨면 확인 버튼을 누른다. */
+    private fun vdResetTapAndConfirm(gen: Int, delayMs: Long, attempt: Int, done: (Boolean) -> Unit) {
+        if (!vdIsActive(gen)) return
+        mainHandler.postDelayed({
+            if (!vdIsActive(gen)) return@postDelayed
+            val pt = AutoMoveAccessibilityService.cookieLvResetPoint(screenW.toFloat(), screenH.toFloat())
+            if (!vdTapPoint(pt, gen)) return@postDelayed
+            val pbox = vdBoxBottom(VD_POPUP_X0, VD_POPUP_KTOP, VD_POPUP_X1, VD_POPUP_KBOT)
+            vdReadBox(gen, VD_AFTER_RESET_ICON_MS, pbox, 1) { text ->
+                if (!vdIsActive(gen)) return@vdReadBox
+                if (CookieRankEngine.isResetPopupText(text)) {
+                    val cpt = AutoMoveAccessibilityService.cookieResetConfirmPoint(screenW.toFloat(), screenH.toFloat())
+                    if (!vdTapPoint(cpt, gen)) return@vdReadBox
+                    mainHandler.postDelayed({
+                        if (vdIsActive(gen)) done(true)
+                    }, VD_AFTER_RESET_CONFIRM_MS)
+                } else if (attempt < 1) {
+                    Log.i(TAG, "v6 reset popup not found (attempt " + attempt + "): " + text.replace("\n", "|"))
+                    vdResetTapAndConfirm(gen, 350, attempt + 1, done)
+                } else {
+                    done(false)
+                }
+            }
+        }, delayMs)
+    }
+
+    /** 레벨·공격력을 읽고 CookieRankEngine.planStep 으로 다음 행동을 정한다. */
+    private fun vdApplyStep(gen: Int, delayMs: Long) {
+        if (!vdIsActive(gen)) return
+        vdAtkLevelProbe(gen, delayMs) { level, atk ->
+            if (!vdIsActive(gen)) return@vdAtkLevelProbe
+            if (level in 1..CookieRankEngine.MAX_LEVEL) vdCurLevel = level
+            if (atk != null) vdCurAtk = atk
+            val prev = vdPrevAtk
+            if (prev != null && vdCurAtk != null && vdCurAtk!! < prev) {
+                vdLastGoodLevel = maxOf(vdLastGoodLevel, vdCurLevel)
+            }
+            val plan = CookieRankEngine.planStep(vdCurLevel, vdCurAtk, prev, vdLastGoodLevel, vdStepSize)
+            Log.i(
+                TAG,
+                "v6 apply rank=" + vdRank + " level=" + vdCurLevel + " atk=" + vdCurAtk + " prev=" + prev +
+                    " lastGood=" + vdLastGoodLevel + " step=" + vdStepSize + " → " + plan.action +
+                    " delta=" + plan.deltaLevels + " target=" + plan.targetLevel
+            )
+            vdSteps++
+            if (vdSteps > VD_MAX_STEPS_PER_COOKIE) {
+                vdPhaseDone(gen, "② " + vdRank + "위 세팅 반복 한도 초과 · 안전 중지", false)
+                return@vdAtkLevelProbe
+            }
+            when (plan.action) {
+                CookieRankEngine.StepAction.RAISE -> {
+                    vdSetStatus(
+                        "② " + vdRank + "위 Lv." + vdCurLevel + " (" + CookieRankEngine.formatPower(vdCurAtk) +
+                            ") · " + plan.note
+                    )
+                    val nextStep = plan.nextStep
+                    vdStepRaise(gen, plan.deltaLevels, vdCurLevel + plan.deltaLevels) { ok ->
+                        if (!vdIsActive(gen)) return@vdStepRaise
+                        if (!ok) {
+                            vdPhaseDone(gen, "② " + vdRank + "위 레벨업 입력 실패 · 안전 중지", false)
+                            return@vdStepRaise
+                        }
+                        vdStepSize = nextStep
+                        vdApplyStep(gen, 180)
+                    }
+                }
+                CookieRankEngine.StepAction.RESET_TO_FINE -> {
+                    vdSetStatus("② " + vdRank + "위 오버슈트 → Lv.1부터 " + plan.targetLevel + "레벨로 되돌리기")
+                    val nextStep = plan.nextStep
+                    vdResetAndRaise(gen, plan.targetLevel) { ok ->
+                        if (!vdIsActive(gen)) return@vdResetAndRaise
+                        if (!ok) {
+                            vdPhaseDone(gen, "② " + vdRank + "위 레벨 되돌리기 실패 · 안전 중지", false)
+                            return@vdResetAndRaise
+                        }
+                        vdLastGoodLevel = plan.targetLevel
+                        vdStepSize = nextStep
+                        vdApplyStep(gen, 180)
+                    }
+                }
+                CookieRankEngine.StepAction.RESET_FINAL -> {
+                    vdSetStatus("② " + vdRank + "위 미세조정 확정 → " + plan.targetLevel + "레벨")
+                    val finalTarget = plan.targetLevel
+                    vdResetAndRaise(gen, finalTarget) { ok ->
+                        if (!vdIsActive(gen)) return@vdResetAndRaise
+                        if (!ok) {
+                            vdPhaseDone(gen, "② " + vdRank + "위 최종 레벨 적용 실패 · 안전 중지", false)
+                            return@vdResetAndRaise
+                        }
+                        vdAtkLevelProbe(gen, 150) { flvl, fatk ->
+                            if (!vdIsActive(gen)) return@vdAtkLevelProbe
+                            val finalLevel = if (flvl in 1..CookieRankEngine.MAX_LEVEL) flvl else finalTarget
+                            vdRankComplete(gen, finalLevel, fatk ?: vdCurAtk)
+                        }
+                    }
+                }
+                CookieRankEngine.StepAction.DONE -> {
+                    val finalLevel = if (plan.finalLevel > 0) plan.finalLevel else plan.targetLevel
+                    vdRankComplete(gen, finalLevel, vdCurAtk)
+                }
+                CookieRankEngine.StepAction.UNREADABLE -> {
+                    if (vdRetries < VD_OCR_RETRIES) {
+                        vdRetries++
+                        vdApplyStep(gen, 600)
+                    } else {
+                        vdPhaseDone(gen, "② " + vdRank + "위 공격력을 읽지 못해 안전 중지", false)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun vdRankComplete(gen: Int, finalLevel: Int, finalAtk: Double?) {
+        if (!vdIsActive(gen)) return
+        if (finalAtk == null) {
+            vdPhaseDone(gen, "② " + vdRank + "위 공격력을 읽지 못해 안전 중지 (" + vdRankDone + "/40 완료)", false)
+            return
+        }
+        vdPrevAtk = finalAtk
+        vdRankDone++
+        vdSetStatus(
+            "② " + vdRank + "위 완료 · Lv." + finalLevel + " · 공격력 " + CookieRankEngine.formatPower(finalAtk) +
+                " (아래 순위는 이보다 낮게)"
+        )
+        vdRank++
+        vdFindTaps = 0
+        vdVisitedNames.clear()
+        vdRetries = 0
+        vdApplyFind(gen, 250)
+    }
+
+    /** Lv.1 로 초기화한 뒤 targetLevel 까지 한 번에 올린다 (targetLevel <= 1 이면 초기화만). */
+    private fun vdResetAndRaise(gen: Int, targetLevel: Int, done: (Boolean) -> Unit) {
+        if (!vdIsActive(gen)) return
+        vdResetTapAndConfirm(gen, 0, 0) { ok ->
+            if (!vdIsActive(gen)) return@vdResetTapAndConfirm
+            if (!ok) {
+                done(false)
+                return@vdResetTapAndConfirm
+            }
+            vdCurLevel = 1
+            if (targetLevel <= 1) {
+                done(true)
+                return@vdResetTapAndConfirm
+            }
+            vdStepRaise(gen, targetLevel - 1, targetLevel) { ok2 ->
+                if (!vdIsActive(gen)) return@vdStepRaise
+                done(ok2)
+            }
+        }
+    }
+
+    // ---- 레벨업 스테퍼 (길게 누르기 → 숫자 입력/± → 레벨업) ----
+
+    /** '레벨업' 을 1.15초 이상 길게 눌러 스테퍼를 연 뒤 delta 레벨을 올린다. expectLevel 은 폴링 목표 레벨. */
+    private fun vdStepRaise(gen: Int, delta: Int, expectLevel: Int, done: (Boolean) -> Unit) {
+        if (!vdIsActive(gen)) return
+        if (delta <= 0) {
+            done(true)
+            return
+        }
+        val w = screenW.toFloat()
+        val h = screenH.toFloat()
+        val lvlUp = AutoMoveAccessibilityService.cookieLevelUpPoint(w, h)
+        val ok = AutoMoveAccessibilityService.longPress(
+            lvlUp.x.toFloat(), lvlUp.y.toFloat(), VD_LONG_PRESS_MS
+        )
+        if (!ok) {
+            done(false)
+            return
+        }
+        mainHandler.postDelayed({
+            if (!vdIsActive(gen)) return@postDelayed
+            val sbox = vdBoxBottom(VD_STEPPER_X0, VD_STEPPER_KTOP, VD_STEPPER_X1, VD_STEPPER_KBOT)
+            vdReadBox(gen, 0, sbox, 2) { text ->
+                if (!vdIsActive(gen)) return@vdReadBox
+                val curVal = CookieRankEngine.parseStepperNumber(text) ?: VD_STEPPER_DEFAULT
+                Log.i(
+                    TAG,
+                    "v6 stepper open: ocr=" + text.replace("\n", "|") + " value=" + curVal + " delta=" + delta
+                )
+                vdSetStepper(gen, curVal, delta, expectLevel, done)
+            }
+        }, VD_AFTER_STEPPER_OPEN_MS)
+    }
+
+    private fun vdSetStepper(gen: Int, curVal: Int, delta: Int, expectLevel: Int, done: (Boolean) -> Unit) {
+        if (!vdIsActive(gen)) return
+        if (curVal == delta) {
+            vdTapLevelUpAndWait(gen, expectLevel, done)
+            return
+        }
+        // 1) 숫자 칸을 눌러 키보드를 띄우고 ACTION_SET_TEXT 로 정확히 입력한다
+        val fieldPt = AutoMoveAccessibilityService.cookieStepNumberPoint(screenW.toFloat(), screenH.toFloat())
+        if (!vdTapPoint(fieldPt, gen)) return
+        mainHandler.postDelayed({
+            if (!vdIsActive(gen)) return@postDelayed
+            val typed = AutoMoveAccessibilityService.setTextOnFocusedInput(delta.toString())
+            Log.i(TAG, "v6 stepper ACTION_SET_TEXT typed=" + typed + " delta=" + delta)
+            mainHandler.postDelayed({
+                if (!vdIsActive(gen)) return@postDelayed
+                val clicked = AutoMoveAccessibilityService.clickNodeWithText("확인")
+                if (!clicked) {
+                    val cpt = AutoMoveAccessibilityService.cookieKeypadConfirmPoint(screenW.toFloat(), screenH.toFloat())
+                    vdTapPoint(cpt, gen)
+                }
+                mainHandler.postDelayed({
+                    if (!vdIsActive(gen)) return@postDelayed
+                    val sbox = vdBoxBottom(VD_STEPPER_X0, VD_STEPPER_KTOP, VD_STEPPER_X1, VD_STEPPER_KBOT)
+                    vdReadBox(gen, 0, sbox, 2) { text ->
+                        if (!vdIsActive(gen)) return@vdReadBox
+                        val nowVal = CookieRankEngine.parseStepperNumber(text)
+                        Log.i(
+                            TAG,
+                            "v6 stepper after input: ocr=" + text.replace("\n", "|") + " value=" + nowVal + " delta=" + delta
+                        )
+                        if (nowVal == delta) {
+                            vdTapLevelUpAndWait(gen, expectLevel, done)
+                        } else {
+                            // 2) 폴백: 스테퍼 + / − 버튼으로 맞춘다
+                            val base = nowVal ?: curVal
+                            vdStepperTapFallback(gen, base, delta, expectLevel, done)
+                        }
+                    }
+                }, VD_AFTER_CONFIRM_MS)
+            }, 280L)
+        }, VD_AFTER_FIELD_TAP_MS)
+    }
+
+    /** 키보드 입력이 안 되면 스테퍼 + / − 버튼을 눌러 delta 에 맞춘다. */
+    private fun vdStepperTapFallback(gen: Int, base: Int, delta: Int, expectLevel: Int, done: (Boolean) -> Unit) {
+        if (!vdIsActive(gen)) return
+        val diff = delta - base
+        val taps = kotlin.math.abs(diff)
+        if (taps > VD_STEPPER_MAX_TAPS) {
+            Log.i(TAG, "v6 stepper fallback too many taps: " + taps)
+            done(false)
+            return
+        }
+        vdStepperTapLeft = taps
+        vdStepperTapDir = if (diff > 0) 1 else -1
+        vdStepperTapNext(gen, expectLevel, done)
+    }
+
+    private fun vdStepperTapNext(gen: Int, expectLevel: Int, done: (Boolean) -> Unit) {
+        if (!vdIsActive(gen)) return
+        if (vdStepperTapLeft <= 0) {
+            vdTapLevelUpAndWait(gen, expectLevel, done)
+            return
+        }
+        val w = screenW.toFloat()
+        val h = screenH.toFloat()
+        val pt = if (vdStepperTapDir > 0) {
+            AutoMoveAccessibilityService.cookieStepPlusPoint(w, h)
+        } else {
+            AutoMoveAccessibilityService.cookieStepMinusPoint(w, h)
+        }
+        if (!vdTapPoint(pt, gen)) return
+        vdStepperTapLeft--
+        mainHandler.postDelayed({
+            if (vdIsActive(gen)) vdStepperTapNext(gen, expectLevel, done)
+        }, 110L)
+    }
+
+    private fun vdTapLevelUpAndWait(gen: Int, expectLevel: Int, done: (Boolean) -> Unit) {
+        if (!vdIsActive(gen)) return
+        val pt = AutoMoveAccessibilityService.cookieLevelUpPoint(screenW.toFloat(), screenH.toFloat())
+        if (!vdTapPoint(pt, gen)) return
+        vdWaitFromLevel = vdCurLevel
+        vdWaitLevel = expectLevel
+        vdLevelPolls = 0
+        mainHandler.postDelayed({
+            if (vdIsActive(gen)) vdPollLevelUp(gen, done)
+        }, VD_AFTER_LEVELUP_MS)
+    }
+
+    private fun vdPollLevelUp(gen: Int, done: (Boolean) -> Unit) {
+        if (!vdIsActive(gen)) return
+        vdLevelProbe(gen, 0) { lvl ->
+            if (!vdIsActive(gen)) return@vdLevelProbe
+            Log.i(TAG, "v6 level poll: lvl=" + lvl + " from=" + vdWaitFromLevel + " expect=" + vdWaitLevel + " poll=" + vdLevelPolls)
+            if (lvl > 0 && lvl != vdWaitFromLevel) {
+                vdCurLevel = lvl
+                done(true)
+                return@vdLevelProbe
+            }
+            if (vdLevelPolls < VD_LEVELUP_MAX_POLLS) {
+                vdLevelPolls++
+                mainHandler.postDelayed({
+                    if (vdIsActive(gen)) vdPollLevelUp(gen, done)
+                }, VD_LEVELUP_POLL_MS)
+            } else {
+                if (lvl > 0) vdCurLevel = lvl
+                done(false)
+            }
+        }
+    }
+
+    // ---- ⑤ 원래 레벨 복구 ----
+
+    private fun vdBeginRestore(gen: Int) {
+        if (!vdIsActive(gen)) return
+        val backup = Prefs.cookieRankBackup(prefs)
+        if (!CookieRankEngine.isValidBackup(backup)) {
+            vdPhaseDone(gen, getString(R.string.vd_need_backup), false)
+            return
+        }
+        vdPhase = VdPhase.RESTORE
+        vdBackupMap = LinkedHashMap(backup)
+        vdBackupCount = vdBackupMap.size
+        vdVisitedNames.clear()
+        vdRestoreDone = 0
+        vdRestoreChanged = 0
+        vdRetries = 0
+        vdSetStatus("⑤ 원래 레벨 복구 시작 · 백업 " + vdBackupCount + "명")
+        vdRestoreProbe(gen, 0)
+    }
+
+    private fun vdRestoreProbe(gen: Int, delayMs: Long) {
+        if (!vdIsActive(gen)) return
+        vdDetailProbe(gen, delayMs) { name, level, _ ->
+            if (!vdIsActive(gen)) return@vdDetailProbe
+            val norm = CookieRankEngine.normalizeName(name)
+            if (norm.length < 2 || level !in 1..CookieRankEngine.MAX_LEVEL) {
+                if (vdRetries < VD_OCR_RETRIES) {
+                    vdRetries++
+                    vdRestoreProbe(gen, 600)
+                } else {
+                    vdPhaseDone(
+                        gen,
+                        "⑤ 복구 " + vdRestoreChanged + "명 완료 · 쿠키 " + vdRestoreDone + "명 확인 (이름/레벨을 못 읽어 멈춤)"
+                    )
+                }
+                return@vdDetailProbe
+            }
+            vdRetries = 0
+            if (vdVisitedNames.contains(norm)) {
+                vdPhaseDone(
+                    gen,
+                    "⑤ 원래 레벨 복구 완료 · " + vdRestoreDone + "명 확인 · " + vdRestoreChanged + "명 복구"
+                )
+                return@vdDetailProbe
+            }
+            vdVisitedNames.add(norm)
+            vdRestoreDone++
+            val target = CookieRankEngine.backupLevelFor(vdBackupMap, name)
+            if (target == null || target == level) {
+                vdSetStatus("⑤ 복구 확인 " + vdRestoreDone + "명 · " + name.take(12) + " Lv." + level + " (변경 없음)")
+                vdRestoreNext(gen)
+                return@vdDetailProbe
+            }
+            vdCurLevel = level
+            if (target > level) {
+                vdSetStatus("⑤ 복구 " + name.take(12) + " Lv." + level + " → Lv." + target)
+                vdStepRaise(gen, target - level, target) { ok ->
+                    if (!vdIsActive(gen)) return@vdStepRaise
+                    if (!ok) {
+                        vdPhaseDone(
+                            gen,
+                            "⑤ " + name.take(12) + " 레벨업 실패 · 안전 중지 (" + vdRestoreChanged + "명 복구)",
+                            false
+                        )
+                        return@vdStepRaise
+                    }
+                    vdRestoreChanged++
+                    vdRestoreNext(gen)
+                }
+            } else {
+                vdSetStatus("⑤ 복구 " + name.take(12) + " Lv." + level + " → Lv." + target + " (초기화 후 재레벨업)")
+                vdResetAndRaise(gen, target) { ok ->
+                    if (!vdIsActive(gen)) return@vdResetAndRaise
+                    if (!ok) {
+                        vdPhaseDone(
+                            gen,
+                            "⑤ " + name.take(12) + " 레벨 되돌리기 실패 · 안전 중지 (" + vdRestoreChanged + "명 복구)",
+                            false
+                        )
+                        return@vdResetAndRaise
+                    }
+                    vdRestoreChanged++
+                    vdRestoreNext(gen)
+                }
+            }
+        }
+    }
+
+    private fun vdRestoreNext(gen: Int) {
+        if (!vdIsActive(gen)) return
+        val pt = AutoMoveAccessibilityService.cookieNextPoint(screenW.toFloat(), screenH.toFloat())
+        if (!vdTapPoint(pt, gen)) return
+        vdRestoreProbe(gen, VD_AFTER_NEXT_MS)
+    }
+
+    // ---- ③ 크럼블 던전 자동 (열쇠 0/5까지) ----
+
+    private fun vdBeginDungeon(gen: Int) {
+        if (!vdIsActive(gen)) return
+        vdPhase = VdPhase.DUNGEON
+        vdDungeonRuns = 0
+        vdBattlePolls = 0
+        vdChallengeTapped = false
+        vdDungeonRetries = 0
+        vdSetStatus("③ 크럼블 던전 자동 시작 · 화면 확인")
+        vdDungeonProbe(gen, 0)
+    }
+
+    private fun vdDungeonProbe(gen: Int, delayMs: Long) {
+        if (!vdIsActive(gen)) return
+        val w = screenW
+        val h = screenH
+        val x0 = (FA_PROBE_X0 * w).toInt()
+        val x1 = (FA_PROBE_X1 * w).toInt()
+        val y0 = (FA_PROBE_Y0 * w).toInt()
+        val y1 = (h - FA_PROBE_FROM_BOTTOM * w).toInt()
+        vdOcrBox(gen, delayMs, x0, y0, x1, y1, 1) { text ->
+            if (!vdIsActive(gen)) return@vdOcrBox
+            val screen = CookieRankEngine.classifyDungeon(text)
+            Log.i(TAG, "v6 dungeon probe: screen=" + screen)
+            when (screen) {
+                CookieRankEngine.DungeonScreen.RESULT -> {
+                    val pt = AutoMoveAccessibilityService.dungeonClosePoint(w.toFloat(), h.toFloat())
+                    if (!vdTapPoint(pt, gen)) return@vdOcrBox
+                    vdDungeonRuns++
+                    vdBattlePolls = 0
+                    vdChallengeTapped = false
+                    vdDungeonRetries = 0
+                    vdSetStatus("③ 던전 " + vdDungeonRuns + "회차 완료 · 결과 닫기 → 열쇠 확인")
+                    vdDungeonProbe(gen, VD_AFTER_RESET_CONFIRM_MS)
+                }
+                CookieRankEngine.DungeonScreen.ENTRY -> {
+                    val kbox = vdBoxBottom(VD_KEYS_X0, VD_KEYS_KTOP, VD_KEYS_X1, VD_KEYS_KBOT)
+                    vdReadBox(gen, 120, kbox, 2) { ktext ->
+                        if (!vdIsActive(gen)) return@vdReadBox
+                        val keys = CookieRankEngine.parseDungeonKeys(ktext)
+                        Log.i(TAG, "v6 dungeon keys: ocr=" + ktext.replace("\n", "|") + " keys=" + keys)
+                        if (keys == null) {
+                            if (vdDungeonRetries < VD_DUNGEON_RETRIES) {
+                                vdDungeonRetries++
+                                vdDungeonProbe(gen, 600)
+                            } else {
+                                vdDungeonRetries = 0
+                                vdPhaseDone(gen, "③ 던전 열쇠 수를 읽지 못해 멈춤", false)
+                            }
+                            return@vdReadBox
+                        }
+                        vdDungeonRetries = 0
+                        if (CookieRankEngine.isDungeonKeysEmpty(keys)) {
+                            vdPhaseDone(gen, "③ 크럼블 던전 열쇠 소진 (0/5) · 완료")
+                            return@vdReadBox
+                        }
+                        val pt = AutoMoveAccessibilityService.dungeonStartPoint(w.toFloat(), h.toFloat())
+                        if (!vdTapPoint(pt, gen)) return@vdReadBox
+                        vdChallengeTapped = true
+                        vdBattlePolls = 0
+                        vdSetStatus("③ 도전하기 탭 (열쇠 " + keys + "/5) · 전투 결과 기다리는 중")
+                        vdDungeonProbe(gen, VD_BATTLE_POLL_MS)
+                    }
+                }
+                CookieRankEngine.DungeonScreen.MENU -> {
+                    val pt = AutoMoveAccessibilityService.dungeonBannerPoint(w.toFloat(), h.toFloat())
+                    if (!vdTapPoint(pt, gen)) return@vdOcrBox
+                    vdSetStatus("③ 던전 배너 탭 → 입장 화면 여는 중")
+                    vdDungeonProbe(gen, VD_AFTER_RESET_CONFIRM_MS)
+                }
+                CookieRankEngine.DungeonScreen.OTHER -> {
+                    if (vdChallengeTapped) {
+                        if (vdBattlePolls >= VD_BATTLE_MAX_POLLS) {
+                            vdPhaseDone(gen, "③ 전투 대기 시간 초과 · 안전 중지", false)
+                            return@vdOcrBox
+                        }
+                        vdBattlePolls++
+                        if (vdBattlePolls % 8 == 0) {
+                            vdSetStatus("③ 전투 진행 중… (" + (vdBattlePolls * VD_BATTLE_POLL_MS / 1000) + "초)")
+                        }
+                        vdDungeonProbe(gen, VD_BATTLE_POLL_MS)
+                    } else if (vdDungeonRetries < VD_DUNGEON_RETRIES) {
+                        vdDungeonRetries++
+                        vdDungeonProbe(gen, 900)
+                    } else {
+                        vdDungeonRetries = 0
+                        vdPhaseDone(gen, "③ 크럼블 던전 화면이 아니어서 대기 · 멈춤", false)
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
     // 오버레이 표시
     // ---------------------------------------------------------------------
 
@@ -5069,7 +6173,9 @@ class OverlayService : Service() {
             partTime = Prefs.isPartTimeAutoEnabled(prefs),
             partTimeStatus = Prefs.partTimeStatus(prefs),
             arenaAuto = Prefs.isArenaAutoEnabled(prefs),
-            arenaStatus = Prefs.arenaStatus(prefs)
+            arenaStatus = Prefs.arenaStatus(prefs),
+            cookieDungeon = Prefs.isCrumbleDungeonAutoEnabled(prefs),
+            cookieStatus = Prefs.cookieRankStatus(prefs)
         )
         view.render(model)
     }

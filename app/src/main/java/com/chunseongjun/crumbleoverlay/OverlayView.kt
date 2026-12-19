@@ -52,7 +52,9 @@ data class OverlayModel(
     val partTime: Boolean = false,
     val partTimeStatus: String = "",
     val arenaAuto: Boolean = false,
-    val arenaStatus: String = ""
+    val arenaStatus: String = "",
+    val cookieDungeon: Boolean = false,
+    val cookieStatus: String = ""
 )
 
 /**
@@ -81,6 +83,8 @@ class OverlayView(
         fun onCrumbsFullToggle()
         fun onPartTimeToggle()
         fun onArenaToggle()
+        fun onCookieDungeonToggle()
+        fun onCookieStop()
     }
 
     private val density: Float = context.resources.displayMetrics.density
@@ -112,6 +116,9 @@ class OverlayView(
     private val tvPartTimeStatus = TextView(context)
     private val btnArenaToggle = TextView(context)
     private val tvArenaStatus = TextView(context)
+    private val btnCookieToggle = TextView(context)
+    private val btnCookieStop = TextView(context)
+    private val tvCookieStatus = TextView(context)
 
     private var expanded = false
     private var lastModel: OverlayModel? = null
@@ -636,6 +643,71 @@ class OverlayView(
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
+
+        // 쿠키 1~40위 & 레벨 복구 / 던전 자동 (v6): [크럼블 던전: ON/OFF] [중지] + 최근 상태 한 줄
+        val vdDivider = View(context)
+        vdDivider.setBackgroundColor(Color.parseColor("#33FFFFFF"))
+        panel.addView(
+            vdDivider,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(8)
+            }
+        )
+
+        val vdRow = LinearLayout(context)
+        vdRow.orientation = LinearLayout.HORIZONTAL
+        vdRow.gravity = Gravity.CENTER_VERTICAL
+        vdRow.setPadding(0, dp(6), 0, 0)
+
+        btnCookieToggle.text = context.getString(R.string.vd_overlay_off)
+        btnCookieToggle.textSize = 12f
+        btnCookieToggle.setTypeface(Typeface.DEFAULT_BOLD)
+        btnCookieToggle.gravity = Gravity.CENTER
+        btnCookieToggle.setPadding(dp(6), dp(2), dp(6), dp(2))
+        btnCookieToggle.setOnClickListener { listener.onCookieDungeonToggle() }
+        vdRow.addView(btnCookieToggle, LinearLayout.LayoutParams(0, dp(36), 1f))
+
+        btnCookieStop.text = context.getString(R.string.vd_overlay_stop)
+        btnCookieStop.setTextColor(Color.parseColor("#FCA5A5"))
+        btnCookieStop.textSize = 12f
+        btnCookieStop.setTypeface(Typeface.DEFAULT_BOLD)
+        btnCookieStop.gravity = Gravity.CENTER
+        btnCookieStop.setPadding(dp(8), dp(2), dp(8), dp(2))
+        btnCookieStop.background = roundedBg(
+            Color.parseColor("#4C1D1D"),
+            Color.parseColor("#EF4444"),
+            dp(8),
+            dp(1)
+        )
+        btnCookieStop.setOnClickListener { listener.onCookieStop() }
+        vdRow.addView(
+            btnCookieStop,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(36)
+            ).apply { leftMargin = dp(6) }
+        )
+
+        panel.addView(
+            vdRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        tvCookieStatus.setTextColor(Color.parseColor("#94A3B8"))
+        tvCookieStatus.textSize = 11f
+        tvCookieStatus.setPadding(0, dp(4), 0, 0)
+        tvCookieStatus.maxLines = 1
+        tvCookieStatus.ellipsize = android.text.TextUtils.TruncateAt.END
+        panel.addView(
+            tvCookieStatus,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -939,6 +1011,40 @@ class OverlayView(
         tvArenaStatus.setTextColor(
             when {
                 model.arenaAuto -> Color.parseColor("#CBD5E1")
+                else -> Color.parseColor("#94A3B8")
+            }
+        )
+
+        // 쿠키 1~40위 & 레벨 복구 / 던전 자동 (v6) 토글·중지·상태
+        btnCookieToggle.text = if (model.cookieDungeon) {
+            context.getString(R.string.vd_overlay_on)
+        } else {
+            context.getString(R.string.vd_overlay_off)
+        }
+        btnCookieToggle.setTextColor(if (model.cookieDungeon) Color.WHITE else Color.parseColor("#CBD5E1"))
+        btnCookieToggle.background = if (model.cookieDungeon) {
+            roundedBg(
+                Color.parseColor("#14532D"),
+                Color.parseColor("#22C55E"),
+                dp(8),
+                dp(1)
+            )
+        } else {
+            roundedBg(
+                Color.parseColor("#2A3444"),
+                Color.parseColor("#475569"),
+                dp(8),
+                dp(1)
+            )
+        }
+        tvCookieStatus.text = if (model.cookieStatus.isEmpty()) {
+            context.getString(R.string.vd_overlay_status_none)
+        } else {
+            context.getString(R.string.vd_overlay_status_prefix) + model.cookieStatus
+        }
+        tvCookieStatus.setTextColor(
+            when {
+                model.cookieDungeon -> Color.parseColor("#CBD5E1")
                 else -> Color.parseColor("#94A3B8")
             }
         )

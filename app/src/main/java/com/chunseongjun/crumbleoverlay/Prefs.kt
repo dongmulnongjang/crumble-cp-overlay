@@ -68,6 +68,12 @@ object Prefs {
     const val DEFAULT_PARTTIME_STATUS = "대기 중"
     const val DEFAULT_ARENA_STATUS = "대기 중"
 
+    // ---- 쿠키 레벨 백업 · 1~40위 세팅 · 크럼블 던전 자동 · 원래대로 복구 (v6 · 기본 OFF) ----
+    const val KEY_COOKIE_RANK_BACKUP = "cookie_rank_backup_json"       // {"쿠키이름":원래레벨,...} JSON
+    const val KEY_COOKIE_RANK_STATUS = "cookie_rank_status"           // 최근 상태 문자열
+    const val KEY_CRUMBLE_DUNGEON_AUTO = "crumble_dungeon_auto_enabled" // 던전 열쇠 0/5까지 자동 (기본 false)
+    const val DEFAULT_COOKIE_RANK_STATUS = "대기 중"
+
     const val DEFAULT_BOSS_MOVE_MS = 2000L
     const val MIN_BOSS_MOVE_MS = 500L
     const val MAX_BOSS_MOVE_MS = 4000L
@@ -310,5 +316,40 @@ object Prefs {
 
     fun setArenaStatus(p: SharedPreferences, text: String) {
         p.edit().putString(KEY_ARENA_STATUS, text).apply()
+    }
+
+    // ---------------------------------------------------------------------
+    // 쿠키 레벨 백업 · 1~40위 세팅 · 크럼블 던전 자동 · 원래대로 복구 (v6)
+    // ---------------------------------------------------------------------
+
+    /** 크럼블 던전 자동 진행 스위치 (기본 OFF) */
+    fun isCrumbleDungeonAutoEnabled(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_CRUMBLE_DUNGEON_AUTO, false)
+
+    /** 백업 스냅샷 JSON 문자열 (아직 없으면 빈 문자열) */
+    fun cookieRankBackupJson(p: SharedPreferences): String =
+        p.getString(KEY_COOKIE_RANK_BACKUP, "") ?: ""
+
+    fun setCookieRankBackupJson(p: SharedPreferences, json: String) {
+        p.edit().putString(KEY_COOKIE_RANK_BACKUP, json).apply()
+    }
+
+    /** 백업 스냅샷을 Map 으로 읽는다 (쿠키이름 → 원래레벨). */
+    fun cookieRankBackup(p: SharedPreferences): Map<String, Int> =
+        CookieRankEngine.decodeBackup(cookieRankBackupJson(p))
+
+    /** 백업된 쿠키 수 */
+    fun cookieRankBackupCount(p: SharedPreferences): Int = cookieRankBackup(p).size
+
+    /** 백업 스냅샷을 저장한다. */
+    fun saveCookieRankBackup(p: SharedPreferences, backup: Map<String, Int>) {
+        setCookieRankBackupJson(p, CookieRankEngine.encodeBackup(backup))
+    }
+
+    fun cookieRankStatus(p: SharedPreferences): String =
+        p.getString(KEY_COOKIE_RANK_STATUS, DEFAULT_COOKIE_RANK_STATUS) ?: DEFAULT_COOKIE_RANK_STATUS
+
+    fun setCookieRankStatus(p: SharedPreferences, text: String) {
+        p.edit().putString(KEY_COOKIE_RANK_STATUS, text).apply()
     }
 }

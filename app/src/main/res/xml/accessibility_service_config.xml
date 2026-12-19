@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 보스 자동 이동 접근성 서비스 설정: 제스처(손가락 밀기) 실행만 허용한다. -->
+<!-- 보스 자동 이동 접근성 서비스 설정: 제스처(손가락 밀기·탭·길게 누르기) 실행과
+     레벨 스테퍼 숫자 칸에 목표 숫자를 넣기 위한 입력칸 접근만 허용한다. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault"
     android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_service_desc"
     android:notificationTimeout="100" />

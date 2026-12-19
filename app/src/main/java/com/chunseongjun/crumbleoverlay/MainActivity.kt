@@ -96,6 +96,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnArenaStop: Button
     private var updatingArenaUi = false
 
+    // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6) 카드
+    private lateinit var switchCrumbleDungeonAuto: SwitchCompat
+    private lateinit var tvCookieRankStatus: TextView
+    private lateinit var btnCookieBackup: Button
+    private lateinit var btnCookieApplyRank: Button
+    private lateinit var btnCrumbleFullCourse: Button
+    private lateinit var btnCookieRestore: Button
+    private lateinit var btnCookieStop: Button
+
     private val captureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -231,6 +240,19 @@ class MainActivity : AppCompatActivity() {
         updateUi()
     }
 
+    private val crumbleDungeonSwitchListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        prefs.edit().putBoolean(Prefs.KEY_CRUMBLE_DUNGEON_AUTO, checked).apply()
+        if (checked && !AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+            Toast.makeText(
+                this,
+                "접근성 서비스에서 '동물농장 편해져라 얍'을 켜 주세요. 설정 화면으로 이동합니다.",
+                Toast.LENGTH_LONG
+            ).show()
+            openAccessibilitySettings()
+        }
+        updateUi()
+    }
+
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         runOnUiThread { updateUi() }
     }
@@ -294,6 +316,15 @@ class MainActivity : AppCompatActivity() {
         spArenaMaxRefresh = findViewById(R.id.spArenaMaxRefresh)
         tvArenaStatus = findViewById(R.id.tvArenaStatus)
         btnArenaStop = findViewById(R.id.btnArenaStop)
+
+        // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6) 카드
+        switchCrumbleDungeonAuto = findViewById(R.id.switchCrumbleDungeonAuto)
+        tvCookieRankStatus = findViewById(R.id.tvCookieRankStatus)
+        btnCookieBackup = findViewById(R.id.btnCookieBackup)
+        btnCookieApplyRank = findViewById(R.id.btnCookieApplyRank)
+        btnCrumbleFullCourse = findViewById(R.id.btnCrumbleFullCourse)
+        btnCookieRestore = findViewById(R.id.btnCookieRestore)
+        btnCookieStop = findViewById(R.id.btnCookieStop)
 
         findViewById<Button>(R.id.btnPermission).setOnClickListener { openOverlaySettings() }
         findViewById<Button>(R.id.btnStart).setOnClickListener { onStartClicked() }
@@ -384,6 +415,46 @@ class MainActivity : AppCompatActivity() {
             }
         }
         btnArenaStop.setOnClickListener { stopArena() }
+
+        // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6)
+        switchCrumbleDungeonAuto.setOnCheckedChangeListener(crumbleDungeonSwitchListener)
+        btnCookieBackup.setOnClickListener {
+            runVdAction(
+                OverlayService.ACTION_COOKIE_BACKUP,
+                "① 레벨 백업",
+                "쿠키 상세 화면에서 시작해요. > 화살표로 넘기며 이름·레벨·공격력을 저장해요."
+            )
+        }
+        btnCookieApplyRank.setOnClickListener {
+            if (Prefs.cookieRankBackupCount(prefs) <= 0) {
+                Toast.makeText(this, "먼저 ① 현재 레벨 백업을 실행해 주세요.", Toast.LENGTH_LONG).show()
+            } else {
+                runVdAction(
+                    OverlayService.ACTION_COOKIE_APPLY_RANK,
+                    "② 1~40위 세팅",
+                    "쿠키 상세 화면에서 시작해요. 순위별로 Lv.1 초기화 후 이전 순위보다 낮게 레벨을 올려요."
+                )
+            }
+        }
+        btnCrumbleFullCourse.setOnClickListener {
+            runVdAction(
+                OverlayService.ACTION_CRUMBLE_FULL,
+                "④ 원클릭 풀코스",
+                "① 백업 → ② 세팅 → ③ 던전 → ⑤ 복구 순서로 진행해요. 쿠키 상세 화면에서 시작해 주세요."
+            )
+        }
+        btnCookieRestore.setOnClickListener {
+            if (Prefs.cookieRankBackupCount(prefs) <= 0) {
+                Toast.makeText(this, "먼저 ① 현재 레벨 백업을 실행해 주세요.", Toast.LENGTH_LONG).show()
+            } else {
+                runVdAction(
+                    OverlayService.ACTION_COOKIE_RESTORE,
+                    "⑤ 원래 레벨로 복구",
+                    "백업해 둔 원래 레벨로 쿠키를 한 마리씩 되돌려요."
+                )
+            }
+        }
+        btnCookieStop.setOnClickListener { stopVd() }
 
         rgMode.setOnCheckedChangeListener(modeListener)
     }
@@ -710,6 +781,51 @@ class MainActivity : AppCompatActivity() {
             }
             startService(intent)
             Toast.makeText(this, "아레나 자동 도전을 즉시 멈췄어요.", Toast.LENGTH_SHORT).show()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "중지하지 못했어요: ${t.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6)
+    // ---------------------------------------------------------------------
+
+    private fun runVdAction(action: String, label: String, tip: String) {
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            Toast.makeText(
+                this,
+                "먼저 '접근성 서비스 허용'으로 서비스를 켜 주세요.",
+                Toast.LENGTH_LONG
+            ).show()
+            if (!AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+                openAccessibilitySettings()
+            }
+            return
+        }
+        if (!prefs.getBoolean(Prefs.KEY_RUNNING, false)) {
+            Toast.makeText(
+                this,
+                "먼저 2단계 '화면 인식 시작'을 눌러 주세요.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        try {
+            val intent = Intent(this, OverlayService::class.java).apply { this.action = action }
+            startService(intent)
+            Toast.makeText(this, label + " 시작 — " + tip, Toast.LENGTH_LONG).show()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "시작하지 못했어요: ${t.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun stopVd() {
+        try {
+            val intent = Intent(this, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_CRUMBLE_STOP
+            }
+            startService(intent)
+            Toast.makeText(this, "쿠키 레벨·던전 작업을 즉시 멈췄어요.", Toast.LENGTH_SHORT).show()
         } catch (t: Throwable) {
             Toast.makeText(this, "중지하지 못했어요: ${t.message}", Toast.LENGTH_LONG).show()
         }
@@ -1048,5 +1164,13 @@ class MainActivity : AppCompatActivity() {
         updatingArenaUi = false
 
         tvArenaStatus.text = "최근 상태: " + Prefs.arenaStatus(prefs)
+
+        // ---- 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6) 카드 ----
+        switchCrumbleDungeonAuto.setOnCheckedChangeListener(null)
+        switchCrumbleDungeonAuto.isChecked = Prefs.isCrumbleDungeonAutoEnabled(prefs)
+        switchCrumbleDungeonAuto.setOnCheckedChangeListener(crumbleDungeonSwitchListener)
+        val backupCnt = Prefs.cookieRankBackupCount(prefs)
+        tvCookieRankStatus.text = "최근 상태: " + Prefs.cookieRankStatus(prefs) +
+            "\n백업된 쿠키: " + backupCnt + "명"
     }
 }

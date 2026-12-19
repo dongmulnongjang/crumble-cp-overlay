@@ -20,7 +20,7 @@
 
     <!-- 보스 밀착 이동 (접근성 서비스) -->
     <string name="accessibility_service_label">동물농장 편해져라 얍</string>
-    <string name="accessibility_service_desc">보스가 화면에 나타나면 화면 가운데에서 오른쪽으로 손가락을 미는 동작과, 보스별로 정한 프리셋 전환 탭(쿠키 → 프리셋 → 프리셋 번호 → 닫기)을 대신 실행합니다. 화면 내용을 읽거나 밖으로 보내지 않아요.</string>
+    <string name="accessibility_service_desc">보스가 화면에 나타나면 화면 가운데에서 오른쪽으로 손가락을 미는 동작과, 보스별로 정한 프리셋 전환 탭(쿠키 → 프리셋 → 프리셋 번호 → 닫기), 쿠키 레벨 스테퍼 숫자 칸에 목표 숫자를 입력하는 동작을 대신 실행합니다. 화면 내용을 읽거나 밖으로 보내지 않아요.</string>
     <string name="boss_card_title">보스 밀착 이동 (선택 · 기본 꺼짐)</string>
     <string name="boss_card_warning">※ 자동 터치 기능이라 게임 운영정책상 주의해서 사용하세요.</string>
     <string name="accessibility_checking">접근성 서비스: 확인 중…</string>
@@ -81,4 +81,21 @@
     <string name="arena_status_default">최근 상태: 대기 중</string>
     <string name="btn_arena_stop">즉시 중지</string>
     <string name="arena_card_help">아레나 \'도전 상대\' 화면에서 켜 두면, 상대 전투력 글자가 빨강/주황이거나 OCR 투력이 나보다 높으면 오른쪽 초록 버튼(다음 상대 / 새로고침)으로 넘기고, 나보다 약하거나 같으면 \'도전하기\'로 공격해요. 새로고침으로 크리스탈 확인 팝업이 뜨면 \'확인\'을 누르고, WIN/LOSE 결과 화면에서는 \'다음 상대 도전\'을 눌러요. 도전 티켓이 0/6 이 되면 깨끗하게 멈춰요. 접근성 서비스와 화면 인식(2단계)이 켜져 있어야 해요.</string>
+
+    <!-- 쿠키 레벨 백업 · 1~40위 세팅 · 크럼블 던전 자동 · 원래 레벨 복구 (v6) -->
+    <string name="vd_card_title">크럼블 던전 1~40위 &amp; 레벨 복구 (v6 · 기본 꺼짐)</string>
+    <string name="vd_switch">크럼블 던전 자동 진행 (열쇠 0/5까지)</string>
+    <string name="vd_status_default">최근 상태: 대기 중</string>
+    <string name="vd_btn_backup">① 현재 레벨 백업</string>
+    <string name="vd_btn_apply_rank">② 1~40위 세팅</string>
+    <string name="vd_btn_full_course">④ 원클릭 풀코스 (백업→세팅→던전→원복)</string>
+    <string name="vd_btn_restore">⑤ 원래 레벨로 복구</string>
+    <string name="vd_btn_stop">즉시 중지</string>
+    <string name="vd_card_help">※ 자동 터치 기능이라 게임 운영정책상 주의해서 사용하세요. 쿠키 상세 화면을 열어 둔 상태에서 ① 현재 레벨 백업을 먼저 실행하세요. 백업 없이 ② 1~40위 세팅·⑤ 원래 레벨 복구는 시작되지 않아요. ②는 1~40위 공식 순위대로 각 쿠키를 Lv.1로 초기화(원형 Lv → 쿠키 레벨 초기화 버튼)한 뒤 레벨업 버튼을 길게 눌러(스테퍼) 5레벨씩 올리고, 이전 순위 공격력보다 낮아지지 않으면 1레벨씩 미세조정해요. ③ 스위치를 켜면 크럼블 던전 입장 화면에서 열쇠(N/5)를 읽어 0/5가 될 때까지 도전하기 → BATTLE OVER! → 아래 X를 반복해요. ④ 풀코스는 백업 → 세팅 → 던전 → 원래 레벨 복구를 차례로 실행해요. 접근성 서비스(숫자 입력 포함)와 화면 인식(2단계)이 켜져 있어야 해요.</string>
+    <string name="vd_need_backup">먼저 ① 현재 레벨 백업을 실행해 주세요</string>
+    <string name="vd_overlay_on">크럼블 던전: ON</string>
+    <string name="vd_overlay_off">크럼블 던전: OFF</string>
+    <string name="vd_overlay_stop">중지</string>
+    <string name="vd_overlay_status_none">최근: 대기 중</string>
+    <string name="vd_overlay_status_prefix">최근: </string>
 </resources>
