@@ -51,6 +51,9 @@ class OverlayService : Service() {
         const val ACTION_CRUMBS_TEST = "com.chunseongjun.crumbleoverlay.action.CRUMBS_TEST"
         const val ACTION_CRUMBS_FULL_TEST = "com.chunseongjun.crumbleoverlay.action.CRUMBS_FULL_TEST"
         const val ACTION_CRUMBS_FULL_STOP = "com.chunseongjun.crumbleoverlay.action.CRUMBS_FULL_STOP"
+        const val ACTION_PARTTIME_TEST = "com.chunseongjun.crumbleoverlay.action.PARTTIME_TEST"
+        const val ACTION_ARENA_TEST = "com.chunseongjun.crumbleoverlay.action.ARENA_TEST"
+        const val ACTION_ARENA_STOP = "com.chunseongjun.crumbleoverlay.action.ARENA_STOP"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
 
@@ -236,6 +239,90 @@ class OverlayService : Service() {
         private const val FA_SUCCESS_MAX_POLLS = 10
         private const val FA_ATTACK_PAUSE_MS = 30 * 60 * 1000L
         private const val FA_MAX_ATTACKS_PER_PASS = 8
+
+        // -----------------------------------------------------------------
+        // 아르바이트 자동화 (v5 · 기본 OFF)
+        //   아르바이트 모집 포스터 → 동행쿠키 고르기 → 자격 요건 읽기 →
+        //   골라보기 필터(희귀도/속성/역할)로 해당 쿠키만 보이게 → 그리드에서 고르기 →
+        //   요건 충족 시 아르바이트 시작 → 의뢰중 → CLEAR → 화면 탭 → 동행 쿠키 화면 X → 의뢰 지도.
+        //   의뢰 지도에 있으면 Auto → 아르바이트 정찰 일괄 보내기도 실행한다.
+        //
+        //  * 화면 판별 OCR 박스: 위 0.06W ~ 아래 0.02W (동행 쿠키 제목·버튼·의뢰지도 제목까지)
+        //  * 자격 요건 줄 세로 중심 = PartTimeBotEngine.rowCenterW(n, i) (가운데 0.730W, 간격 0.085W)
+        //  * 만족한 요건 줄: ✓ 아이콘의 밝은(흰/청록) 픽셀 >= 0.012, 글자는 청록(흰 글자 0.0)
+        //    미만족 줄: ✓ 자리 0.000, 글자는 흰색(흰 픽셀 0.13~0.22)
+        //  * 아르바이트 시작 버튼: 활성 주황 픽셀 비율 0.29~0.51 / 비활성 0.00
+        // -----------------------------------------------------------------
+        private const val PT_PROBE_X0 = 0.02
+        private const val PT_PROBE_X1 = 0.98
+        private const val PT_PROBE_Y0 = 0.06
+        private const val PT_PROBE_FROM_BOTTOM = 0.02
+        private const val PT_HDR_X0 = 0.70
+        private const val PT_HDR_X1 = 0.99
+        private const val PT_HDR_Y0 = 0.545
+        private const val PT_HDR_Y1 = 0.645
+        private const val PT_REQ_TITLE_X0 = 0.05
+        private const val PT_REQ_TITLE_X1 = 0.62
+        private const val PT_REQ_CNT_X0 = 0.785
+        private const val PT_REQ_CNT_X1 = 0.885
+        private const val PT_REQ_CHECK_X0 = 0.885
+        private const val PT_REQ_CHECK_X1 = 0.960
+        private const val PT_REQ_WHITE_X0 = 0.08
+        private const val PT_REQ_WHITE_X1 = 0.45
+        private const val PT_REQ_ROW_HALF = 0.028
+        private const val PT_SUPER_X0 = 0.62
+        private const val PT_SUPER_X1 = 0.97
+        private const val PT_SUPER_Y0 = 0.115
+        private const val PT_SUPER_Y1 = 0.265
+        private const val PT_STARTBOX_X0 = 0.60
+        private const val PT_STARTBOX_X1 = 0.96
+        private const val PT_STARTBOX_Y0 = 1.995
+        private const val PT_STARTBOX_Y1 = 2.100
+        private const val PT_TILE_HALF = 0.082
+        private const val PT_TICK_MS = 5000L
+        private const val PT_INTERVAL_MS = 8000L
+        private const val PT_POLL_MS = 1500L
+        private const val PT_MAX_POLLS = 40
+        private const val PT_MAX_TILE_TAPS = 10
+        private const val PT_FILTER_TAP_GAP_MS = 450L
+        private const val PT_SCOUT_COOLDOWN_MS = 10 * 60 * 1000L
+        private const val PT_ROW_MAX = 3
+
+        // -----------------------------------------------------------------
+        // 아레나 자동 도전 (v5 · 기본 OFF)
+        //   도전 상대 화면에서 상대 전투력 글자색(빨강=나보다 셈) + OCR 투력 이중 확인 →
+        //   셈: 오른쪽 초록 버튼(다음 상대/새로고침) → 크리스탈 확인 팝업이면 확인
+        //   약함/같음: 도전하기 → 전투 → WIN/LOSE → 다음 상대 도전 → 반복, 티켓 0 이면 완료
+        //
+        //  * 실측 (420x902 영상 프레임, 위에서부터 W 비율)
+        //      상대 투력 글자 박스  x 0.515~0.675W, y 0.413~0.453W  (빨강 0.18 / 흰 0.08~0.16)
+        //      내 투력 글자 박스    x 0.18~0.36W, y 1.020~1.050W
+        //      도전하기 티켓 (85/6) x 0.40~0.55W, y 1.690~1.737W
+        //      오른쪽 초록 버튼 글자 x 0.726~0.964W, y 1.640~1.730W (다음 상대 / 새로고침)
+        // -----------------------------------------------------------------
+        private const val AR_OPP_X0 = 0.515
+        private const val AR_OPP_X1 = 0.675
+        private const val AR_OPP_Y0 = 0.413
+        private const val AR_OPP_Y1 = 0.453
+        private const val AR_MY_X0 = 0.18
+        private const val AR_MY_X1 = 0.36
+        private const val AR_MY_Y0 = 1.020
+        private const val AR_MY_Y1 = 1.050
+        private const val AR_TICKET_X0 = 0.40
+        private const val AR_TICKET_X1 = 0.55
+        private const val AR_TICKET_Y0 = 1.690
+        private const val AR_TICKET_Y1 = 1.737
+        private const val AR_RBTN_X0 = 0.726
+        private const val AR_RBTN_X1 = 0.964
+        private const val AR_RBTN_Y0 = 1.640
+        private const val AR_RBTN_Y1 = 1.730
+        private const val AR_TICK_MS = 5000L
+        private const val AR_INTERVAL_MS = 15000L
+        private const val AR_AFTER_CHALLENGE_MS = 1100L
+        private const val AR_AFTER_REFRESH_MS = 900L
+        private const val AR_AFTER_TAP_MS = 900L
+        private const val AR_BATTLE_POLL_MS = 2000L
+        private const val AR_BATTLE_MAX_POLLS = 30
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -356,6 +443,79 @@ class OverlayService : Service() {
     private var cntAttacked = 0
     private var cntSkipped = 0
 
+    // ---- 아르바이트 자동화 (v5) 상태 (메인 스레드에서만 읽고 쓴다) ----
+    private enum class PtState {
+        IDLE,
+        START,
+        SELECT_INFO,
+        FILTER_WAIT,
+        FILTER_CLOSE_WAIT,
+        TILE_SCAN,
+        START_CHECK,
+        PLAYING,
+        RESULT_WAIT,
+        EXIT_WAIT,
+        SCOUT_OPEN,
+        SCOUT_SEND,
+        SCOUT_CLOSED
+    }
+
+    private class PtRowCap(
+        val title: Bitmap?,
+        val counter: Bitmap?,
+        val checkBright: Double,
+        val titleWhite: Double
+    )
+
+    private var ptRunning = false
+    private var ptManual = false
+    private var ptGen = 0
+    private var ptState = PtState.IDLE
+    private var ptRetries = 0
+    private var ptPolls = 0
+    private var ptTileTaps = 0
+    private var ptPickedLocal = 0
+    private var ptHeaderSatisfied = 0
+    private var ptHeaderTotal = 0
+    private var ptReqs: MutableList<PartTimeBotEngine.Requirement?> = ArrayList()
+    private var ptStatuses: MutableList<Boolean?> = ArrayList()
+    private var ptCounters: MutableList<PartTimeBotEngine.ReqCounter?> = ArrayList()
+    private var ptCurrentRow = -1
+    private var ptPlanNeed = 0
+    private var ptTileMode = ""
+    private var ptTileIndex = 0
+    private var ptTilesLeft = 0
+    private var ptFilterQueue: List<String> = emptyList()
+    private var ptFilterIdx = 0
+    private var ptFillTried = 0
+    private var ptLastAttemptAt = 0L
+    private var ptLastScoutAt = 0L
+    private var ptDoneCount = 0
+    private var ptTapPendingRow = -1
+    private var ptTapHaveBefore = -1
+    private var ptMissTaps = 0
+
+    // ---- 아레나 자동 도전 (v5) 상태 (메인 스레드에서만 읽고 쓴다) ----
+    private enum class ArState { START, INFO }
+
+    private var arRunning = false
+    private var arGen = 0
+    private var arState = ArState.START
+    private var arRetries = 0
+    private var arBattlePolls = 0
+    private var arChallenges = 0
+    private var arWins = 0
+    private var arPaidRefreshes = 0
+    private var arFreeRefreshes = 0
+    private var arTickets = -1
+    private var arLastAttemptAt = 0L
+    private var arInfoRed = 0.0
+    private var arInfoWhite = 0.0
+    private var arInfoOppText = ""
+    private var arInfoMyText = ""
+    private var arInfoTicketText = ""
+    private var arInfoBtnText = ""
+
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
             Log.i(TAG, "MediaProjection stopped")
@@ -383,6 +543,18 @@ class OverlayService : Service() {
         } else if (key == Prefs.KEY_CRUMBS_FULL_STATUS || key == Prefs.KEY_CRUMBS_STRONG_HOURS ||
             key == Prefs.KEY_CRUMBS_AUTO_HIRE || key == Prefs.KEY_CRUMBS_AUTO_UNLOCK ||
             key == Prefs.KEY_CRUMBS_AUTO_REPLACE || key == Prefs.KEY_CRUMBS_AUTO_REFRESH
+        ) {
+            refreshOverlay()
+        } else if (key == Prefs.KEY_PARTTIME_AUTO) {
+            if (!Prefs.isPartTimeAutoEnabled(prefs) && ptRunning) stopPartTime("스위치 꺼짐")
+            refreshOverlay()
+        } else if (key == Prefs.KEY_PARTTIME_STATUS) {
+            refreshOverlay()
+        } else if (key == Prefs.KEY_ARENA_AUTO) {
+            if (!Prefs.isArenaAutoEnabled(prefs) && arRunning) stopArena("스위치 꺼짐")
+            refreshOverlay()
+        } else if (key == Prefs.KEY_ARENA_STATUS || key == Prefs.KEY_ARENA_USE_DIAMOND ||
+            key == Prefs.KEY_ARENA_MAX_REFRESH
         ) {
             refreshOverlay()
         }
@@ -456,6 +628,20 @@ class OverlayService : Service() {
             if (!next) stopFullAuto("오버레이에서 끔")
             refreshOverlay()
         }
+
+        override fun onPartTimeToggle() {
+            val next = !Prefs.isPartTimeAutoEnabled(prefs)
+            prefs.edit().putBoolean(Prefs.KEY_PARTTIME_AUTO, next).apply()
+            if (!next) stopPartTime("오버레이에서 끔")
+            refreshOverlay()
+        }
+
+        override fun onArenaToggle() {
+            val next = !Prefs.isArenaAutoEnabled(prefs)
+            prefs.edit().putBoolean(Prefs.KEY_ARENA_AUTO, next).apply()
+            if (!next) stopArena("오버레이에서 끔")
+            refreshOverlay()
+        }
     }
 
     private val captureRunnable = object : Runnable {
@@ -493,6 +679,32 @@ class OverlayService : Service() {
                 Log.w(TAG, "full auto tick failed", t)
             }
             if (running) mainHandler.postDelayed(this, FA_TICK_MS)
+        }
+    }
+
+    /** 5초마다 아르바이트 자동화(v5)가 시작할 때가 됐는지 확인한다. */
+    private val partTimeTickRunnable = object : Runnable {
+        override fun run() {
+            if (!running) return
+            try {
+                maybeAutoPartTime()
+            } catch (t: Throwable) {
+                Log.w(TAG, "parttime tick failed", t)
+            }
+            if (running) mainHandler.postDelayed(this, PT_TICK_MS)
+        }
+    }
+
+    /** 5초마다 아레나 자동 도전(v5)이 시작할 때가 됐는지 확인한다. */
+    private val arenaTickRunnable = object : Runnable {
+        override fun run() {
+            if (!running) return
+            try {
+                maybeAutoArena()
+            } catch (t: Throwable) {
+                Log.w(TAG, "arena tick failed", t)
+            }
+            if (running) mainHandler.postDelayed(this, AR_TICK_MS)
         }
     }
 
@@ -536,6 +748,26 @@ class OverlayService : Service() {
             }
             ACTION_CRUMBS_FULL_STOP -> {
                 mainHandler.post { stopFullAuto("앱에서 즉시 중지") }
+                return START_NOT_STICKY
+            }
+            ACTION_PARTTIME_TEST -> {
+                if (running) {
+                    mainHandler.post { startPartTimePass(true) }
+                } else {
+                    setStatus(getString(R.string.crumbs_status_need_capture))
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_ARENA_TEST -> {
+                if (running) {
+                    mainHandler.post { startArenaPass(true) }
+                } else {
+                    setStatus(getString(R.string.crumbs_status_need_capture))
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_ARENA_STOP -> {
+                mainHandler.post { stopArena("앱에서 즉시 중지") }
                 return START_NOT_STICKY
             }
             ACTION_START -> {
@@ -730,12 +962,22 @@ class OverlayService : Service() {
         faAttackPausedUntil = 0L
         fullAutoGen++
         faClearCandidates()
+        ptRunning = false
+        ptState = PtState.IDLE
+        ptGen++
+        ptLastAttemptAt = 0L
+        ptLastScoutAt = 0L
+        arRunning = false
+        arGen++
+        arLastAttemptAt = 0L
         prefs.edit().putBoolean(Prefs.KEY_RUNNING, true).apply()
         setStatus("")
         refreshOverlay()
         worker.post(captureRunnable)
         mainHandler.postDelayed(crumbsTickRunnable, CRUMBS_TICK_MS)
         mainHandler.postDelayed(fullAutoTickRunnable, FA_TICK_MS)
+        mainHandler.postDelayed(partTimeTickRunnable, PT_TICK_MS)
+        mainHandler.postDelayed(arenaTickRunnable, AR_TICK_MS)
     }
 
     private fun dpOf(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -750,6 +992,8 @@ class OverlayService : Service() {
         lastBossMoveAt = 0L
         val wasCrumbs = crumbsRunning
         val wasFull = fullAutoRunning
+        val wasPt = ptRunning
+        val wasAr = arRunning
         crumbsRunning = false
         crumbsSlot = 1
         crumbsCollected = 0
@@ -757,8 +1001,13 @@ class OverlayService : Service() {
         fullAutoGen++
         faClearCandidates()
         faState = FaState.IDLE
-        // 시퀀스 잠금이 남아 있지 않게 푼다 (수거/풀자동 중이었을 때만 접근성 서비스 잠금도 풀어 준다)
-        if (wasCrumbs || wasFull) AutoMoveAccessibilityService.endSequence()
+        ptRunning = false
+        ptState = PtState.IDLE
+        ptGen++
+        arRunning = false
+        arGen++
+        // 시퀀스 잠금이 남아 있지 않게 푼다 (수거/풀자동/아르바이트/아레나 중이었을 때만 접근성 서비스 잠금도 풀어 준다)
+        if (wasCrumbs || wasFull || wasPt || wasAr) AutoMoveAccessibilityService.endSequence()
         crumbsGen++
         workerHandler?.removeCallbacksAndMessages(null)
         workerHandler = null
@@ -1108,7 +1357,9 @@ class OverlayService : Service() {
             Log.i(TAG, "boss action skipped: accessibility service not connected")
             return
         }
-        if (crumbsRunning || fullAutoRunning || AutoMoveAccessibilityService.isSwitchSequenceRunning()) {
+        if (crumbsRunning || fullAutoRunning || ptRunning || arRunning ||
+            AutoMoveAccessibilityService.isSwitchSequenceRunning()
+        ) {
             Log.i(TAG, "boss action skipped: another sequence running")
             return
         }
@@ -3339,6 +3590,1416 @@ class OverlayService : Service() {
     }
 
     // ---------------------------------------------------------------------
+    // 아르바이트 자동화 (v5)
+    //   포스터 → 동행쿠키 고르기 → 자격 요건 읽기 → 골라보기 필터 → 그리드에서 고르기 →
+    //   아르바이트 시작 → 의뢰중 → CLEAR → 화면 탭 → X → 의뢰 지도.
+    //   의뢰 지도에서는 Auto → 아르바이트 정찰 일괄 보내기(빈 정찰 슬롯이 있을 때만).
+    // 모든 지연/캡처 콜백은 세대 토큰(gen)이 살아 있을 때만 이어 간다.
+    // ---------------------------------------------------------------------
+
+    private fun ptIsActive(gen: Int): Boolean = ptRunning && gen == ptGen
+
+    private fun ptStatusLine(message: String): String {
+        val time = SimpleDateFormat("HH:mm", Locale.KOREA).format(Date(System.currentTimeMillis()))
+        return "선택 " + ptPickedLocal + "/3 · 완료 " + ptDoneCount + " · " + time + " " + message
+    }
+
+    private fun ptSetStatus(message: String) {
+        try {
+            Prefs.setPartTimeStatus(prefs, ptStatusLine(message))
+        } catch (_: Throwable) {
+        }
+        refreshOverlay()
+    }
+
+    private fun ptPost(gen: Int, delayMs: Long, block: () -> Unit) {
+        if (!ptIsActive(gen)) return
+        mainHandler.postDelayed({
+            if (ptIsActive(gen)) block()
+        }, delayMs)
+    }
+
+    private fun ptTapPoint(pt: Point, gen: Int): Boolean {
+        if (!ptIsActive(gen)) return false
+        val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+        if (!ok) ptFinish(getString(R.string.crumbs_tap_failed))
+        return ok
+    }
+
+    /** 5초 틱: 아르바이트 자동화가 켜져 있고 접근성·화면 인식이 준비됐으면 한 바퀴 시작 */
+    private fun maybeAutoPartTime() {
+        if (!running || ptRunning) return
+        if (!Prefs.isPartTimeAutoEnabled(prefs)) return
+        if (!AutoMoveAccessibilityService.isRunning()) return
+        val now = System.currentTimeMillis()
+        if (ptLastAttemptAt > 0L && now - ptLastAttemptAt < PT_INTERVAL_MS) return
+        startPartTimePass(false)
+    }
+
+    /** 아르바이트 한 바퀴 시작 (manual=true 면 스위치와 상관없이 1회 테스트) */
+    private fun startPartTimePass(manual: Boolean) {
+        if (!running) {
+            if (manual) setStatus(getString(R.string.crumbs_status_need_capture))
+            return
+        }
+        if (ptRunning) return
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            if (manual) {
+                Prefs.setPartTimeStatus(prefs, getString(R.string.crumbs_need_accessibility))
+                refreshOverlay()
+            }
+            return
+        }
+        if (!AutoMoveAccessibilityService.tryBeginSequence()) {
+            Log.i(TAG, "parttime skipped: another sequence running")
+            if (manual) ptSetStatus("다른 동작 실행 중 · 잠시 후 다시")
+            return
+        }
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            AutoMoveAccessibilityService.endSequence()
+            return
+        }
+        ptRunning = true
+        ptManual = manual
+        ptGen++
+        val gen = ptGen
+        ptRetries = 0
+        ptPolls = 0
+        ptTileTaps = 0
+        ptFillTried = 0
+        ptPickedLocal = 0
+        ptHeaderSatisfied = 0
+        ptHeaderTotal = 0
+        ptReqs = ArrayList()
+        ptStatuses = ArrayList()
+        ptCounters = ArrayList()
+        ptCurrentRow = -1
+        ptPlanNeed = 0
+        ptTileMode = ""
+        ptTileIndex = 0
+        ptTilesLeft = 0
+        ptFilterQueue = emptyList()
+        ptFilterIdx = 0
+        ptTapPendingRow = -1
+        ptTapHaveBefore = -1
+        ptMissTaps = 0
+        ptSetStatus(if (manual) "1회 테스트 시작 · 화면 확인" else "아르바이트 자동 시작 · 화면 확인")
+        ptFullProbe(gen, 0, PtState.START)
+    }
+
+    /** 즉시 중지: 진행 중인 바퀴를 끓고 시퀀스 잠금을 푼다. */
+    private fun stopPartTime(reason: String) {
+        val wasRunning = ptRunning
+        ptRunning = false
+        ptGen++
+        ptState = PtState.IDLE
+        if (wasRunning) AutoMoveAccessibilityService.endSequence()
+        ptLastAttemptAt = System.currentTimeMillis()
+        try {
+            Prefs.setPartTimeStatus(prefs, ptStatusLine("중지 (" + reason + ")"))
+        } catch (_: Throwable) {
+        }
+        Log.i(TAG, "parttime stopped: " + reason)
+        refreshOverlay()
+    }
+
+    /** 모든 종료 경로에서 부른다: 잠금 해제 + 상태 저장. */
+    private fun ptFinish(message: String) {
+        if (!ptRunning) return
+        ptRunning = false
+        ptGen++
+        AutoMoveAccessibilityService.endSequence()
+        ptState = PtState.IDLE
+        ptLastAttemptAt = System.currentTimeMillis()
+        try {
+            Prefs.setPartTimeStatus(prefs, ptStatusLine(message))
+        } catch (_: Throwable) {
+        }
+        Log.i(TAG, "parttime finished: " + ptStatusLine(message))
+        refreshOverlay()
+    }
+
+    private fun ptProbeRegion(
+        gen: Int,
+        delayMs: Long,
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+        scale: Int,
+        action: (String) -> Unit
+    ) {
+        if (!ptIsActive(gen)) return
+        mainHandler.postDelayed({
+            if (!ptIsActive(gen)) return@postDelayed
+            captureRegionNow(x0, y0, x1, y1, scale) { bmp ->
+                ptOcrBitmap(bmp, gen) { text -> action(text) }
+            }
+        }, delayMs)
+    }
+
+    private fun ptOcrBitmap(bmp: Bitmap?, gen: Int, done: (String) -> Unit) {
+        if (!ptIsActive(gen)) {
+            bmp?.recycle()
+            return
+        }
+        if (bmp == null) {
+            done("")
+            return
+        }
+        val rec = recognizer
+        if (rec == null) {
+            bmp.recycle()
+            done("")
+            return
+        }
+        try {
+            rec.process(InputImage.fromBitmap(bmp, 0))
+                .addOnSuccessListener { result -> if (ptIsActive(gen)) done(result.text) }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "pt region ocr failed", e)
+                    if (ptIsActive(gen)) done("")
+                }
+                .addOnCompleteListener { bmp.recycle() }
+        } catch (t: Throwable) {
+            Log.w(TAG, "pt region ocr start failed", t)
+            bmp.recycle()
+            if (ptIsActive(gen)) done("")
+        }
+    }
+
+    /** 화면 전체(위 0.06W ~ 아래 0.02W)를 OCR 해서 ptOnProbe 로 보낸다. */
+    private fun ptFullProbe(gen: Int, delayMs: Long, state: PtState) {
+        if (!ptIsActive(gen)) return
+        ptState = state
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            ptFinish("화면 크기 없음")
+            return
+        }
+        val x0 = (PT_PROBE_X0 * w).toInt()
+        val x1 = (PT_PROBE_X1 * w).toInt()
+        val y0 = (PT_PROBE_Y0 * w).toInt()
+        val y1 = (h - PT_PROBE_FROM_BOTTOM * w).toInt()
+        ptProbeRegion(gen, delayMs, x0, y0, x1, y1, 1) { text ->
+            if (!ptIsActive(gen)) return@ptProbeRegion
+            ptOnProbe(gen, text)
+        }
+    }
+
+    private fun ptOnProbe(gen: Int, text: String) {
+        if (!ptIsActive(gen)) return
+        val screen = PartTimeBotEngine.classifyScreen(text)
+        when (ptState) {
+            PtState.START -> ptOnStart(gen, text, screen)
+            PtState.FILTER_WAIT -> ptOnFilterWait(gen, text, screen)
+            PtState.FILTER_CLOSE_WAIT -> ptOnFilterCloseWait(gen, text, screen)
+            PtState.START_CHECK -> ptOnStartCheckProbe(gen, text, screen)
+            PtState.PLAYING -> ptOnPlaying(gen, text, screen)
+            PtState.RESULT_WAIT -> ptOnResultWait(gen, text, screen)
+            PtState.EXIT_WAIT -> ptOnExitWait(gen, text, screen)
+            PtState.SCOUT_OPEN -> ptOnScoutOpen(gen, text, screen)
+            PtState.SCOUT_SEND -> ptOnScoutSend(gen, text, screen)
+            PtState.SCOUT_CLOSED -> ptOnScoutClosed(gen, text, screen)
+            else -> ptFinish("알 수 없는 상태")
+        }
+    }
+
+    private fun ptOnStart(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
+        when (screen) {
+            PartTimeBotEngine.Screen.POSTER -> {
+                val pt = AutoMoveAccessibilityService.ptPickCookiePoint(screenW.toFloat(), screenH.toFloat())
+                if (!ptTapPoint(pt, gen)) return
+                ptRetries = 0
+                ptSetStatus("동행쿠키 고르기 탭")
+                ptFullProbe(gen, 900, PtState.START)
+            }
+            PartTimeBotEngine.Screen.SELECT -> {
+                ptRetries = 0
+                ptSetStatus("자격 요건 읽는 중")
+                ptReadSelectInfo(gen, 150)
+            }
+            PartTimeBotEngine.Screen.FILTER -> {
+                // 필터 팝업이 남아 있으면 바깥을 탭해 닫는다
+                val pt = AutoMoveAccessibilityService.ptFilterDismissPoint(screenW.toFloat(), screenH.toFloat())
+                if (!ptTapPoint(pt, gen)) return
+                ptFullProbe(gen, 600, PtState.START)
+            }
+            PartTimeBotEngine.Screen.PLAYING -> {
+                ptPolls = 0
+                ptFullProbe(gen, PT_POLL_MS, PtState.PLAYING)
+            }
+            PartTimeBotEngine.Screen.RESULT -> {
+                val pt = AutoMoveAccessibilityService.advancePoint(screenW.toFloat(), screenH.toFloat())
+                if (!ptTapPoint(pt, gen)) return
+                ptSetStatus("CLEAR 확인 · 화면 탭")
+                ptFullProbe(gen, 1000, PtState.RESULT_WAIT)
+            }
+            PartTimeBotEngine.Screen.MAP -> ptOnMapIdle(gen)
+            PartTimeBotEngine.Screen.OTHER -> {
+                if (ptRetries < 2) {
+                    ptRetries++
+                    ptFullProbe(gen, 800, PtState.START)
+                } else {
+                    ptRetries = 0
+                    ptFinish("아르바이트 화면 아님 · 대기")
+                }
+            }
+        }
+    }
+
+    /** 의뢰 지도에 있을 때: 빈 정찰 슬롯이 있으면 Auto → 아르바이트 정찰 일괄 보내기 */
+    private fun ptOnMapIdle(gen: Int) {
+        if (!ptIsActive(gen)) return
+        if (Prefs.isCrumbsFullAutoEnabled(prefs) || fullAutoRunning) {
+            ptFinish("의뢰 지도 · 풀자동이 담당")
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (ptLastScoutAt > 0L && now - ptLastScoutAt < PT_SCOUT_COOLDOWN_MS) {
+            ptFinish("의뢰 지도 · 잠시 대기")
+            return
+        }
+        val w = screenW
+        val h = screenH
+        val x0 = (FA_MAPUTIL_X0 * w).toInt()
+        val x1 = (FA_MAPUTIL_X1 * w).toInt()
+        val y0 = (h - FA_MAPUTIL_FROM_BOTTOM_TOP * w).toInt()
+        val y1 = (h - FA_MAPUTIL_FROM_BOTTOM_BOTTOM * w).toInt()
+        ptProbeRegion(gen, 0, x0, y0, x1, y1, 2) { text ->
+            if (!ptIsActive(gen)) return@ptProbeRegion
+            val scout = CrumbsBotEngine.parseScoutCount(text)
+            if (scout != null && scout < CRUMBS_MAX_SLOTS) {
+                val pt = AutoMoveAccessibilityService.crumbsAutoPoint(screenW.toFloat(), screenH.toFloat())
+                if (!ptTapPoint(pt, gen)) return@ptProbeRegion
+                ptSetStatus("자동 진행 설정 열기 (정찰 " + scout + "/" + CRUMBS_MAX_SLOTS + ")")
+                ptFullProbe(gen, 1000, PtState.SCOUT_OPEN)
+            } else {
+                ptFinish("의뢰 지도 · 정찰 슬롯 없음")
+            }
+        }
+    }
+
+    private fun ptOnScoutOpen(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
+        when {
+            CrumbsBotEngine.classifyScreen(text) == CrumbsBotEngine.Screen.AUTO_MODAL -> {
+                val pt = AutoMoveAccessibilityService.scoutSendPoint(screenW.toFloat(), screenH.toFloat())
+                if (!ptTapPoint(pt, gen)) return
+                ptSetStatus("아르바이트 정찰 일괄 보내기 탭")
+                ptFullProbe(gen, 1200, PtState.SCOUT_SEND)
+            }
+            screen == PartTimeBotEngine.Screen.MAP -> ptFinish("의뢰 지도 · 대기")
+            ptRetries < 1 -> {
+                ptRetries++
+                ptFullProbe(gen, 700, PtState.SCOUT_OPEN)
+            }
+            else -> ptCloseModalThenScoutDone(gen)
+        }
+    }
+
+    private fun ptOnScoutSend(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
+        when {
+            CrumbsBotEngine.classifyScreen(text) == CrumbsBotEngine.Screen.AUTO_MODAL -> {
+                // 정찰을 보낸 뒤 모달이 그대로면 X 로 닫는다
+                val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
+                if (!ptTapPoint(pt, gen)) return
+                ptFullProbe(gen, 700, PtState.SCOUT_CLOSED)
+            }
+            screen == PartTimeBotEngine.Screen.MAP -> {
+                ptLastScoutAt = System.currentTimeMillis()
+                ptFinish("아르바이트 정찰 일괄 보냄")
+            }
+            ptRetries < 1 -> {
+                ptRetries++
+                ptFullProbe(gen, 800, PtState.SCOUT_SEND)
+            }
+            else -> ptCloseModalThenScoutDone(gen)
+        }
+    }
+
+    private fun ptCloseModalThenScoutDone(gen: Int) {
+        val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
+        if (!ptTapPoint(pt, gen)) return
+        ptFullProbe(gen, 700, PtState.SCOUT_CLOSED)
+    }
+
+    private fun ptOnScoutClosed(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
+        if (CrumbsBotEngine.classifyScreen(text) == CrumbsBotEngine.Screen.AUTO_MODAL && ptRetries < 1) {
+            ptRetries++
+            val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
+            if (!ptTapPoint(pt, gen)) return
+            ptFullProbe(gen, 700, PtState.SCOUT_CLOSED)
+            return
+        }
+        ptLastScoutAt = System.currentTimeMillis()
+        ptFinish("아르바이트 정찰 일괄 보냄")
+    }
+
+    // ---- 동행 쿠키 화면 읽기 (자격 요건 머리글 + 수퍼 클리어 확률 + 요건 줄) ----
+
+    private fun ptReadSelectInfo(gen: Int, delayMs: Long) {
+        if (!ptIsActive(gen)) return
+        ptState = PtState.SELECT_INFO
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            ptFinish("화면 크기 없음")
+            return
+        }
+        val hdrRect = intArrayOf(
+            (PT_HDR_X0 * w).toInt(), (PT_HDR_Y0 * w).toInt(),
+            (PT_HDR_X1 * w).toInt(), (PT_HDR_Y1 * w).toInt()
+        )
+        val supRect = intArrayOf(
+            (PT_SUPER_X0 * w).toInt(), (PT_SUPER_Y0 * w).toInt(),
+            (PT_SUPER_X1 * w).toInt(), (PT_SUPER_Y1 * w).toInt()
+        )
+        mainHandler.postDelayed({
+            if (!ptIsActive(gen)) return@postDelayed
+            val worker = workerHandler
+            if (worker == null) {
+                ptFinish("캡처 준비 안 됨")
+                return@postDelayed
+            }
+            worker.post {
+                var hdr: Bitmap? = null
+                var sup: Bitmap? = null
+                val img = grabLatestImage()
+                if (img != null) {
+                    try {
+                        val a = cropBand(img, hdrRect[0], hdrRect[1], hdrRect[2], hdrRect[3])
+                        if (a != null) hdr = upscale2x(a)
+                        val b = cropBand(img, supRect[0], supRect[1], supRect[2], supRect[3])
+                        if (b != null) sup = upscale2x(b)
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "pt header crop failed", t)
+                    } finally {
+                        try {
+                            img.close()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+                val hdrBmp = hdr
+                val supBmp = sup
+                mainHandler.post {
+                    if (!ptIsActive(gen)) {
+                        hdrBmp?.recycle()
+                        supBmp?.recycle()
+                        return@post
+                    }
+                    ptOcrBitmap(hdrBmp, gen) { hdrText ->
+                        if (!ptIsActive(gen)) return@ptOcrBitmap
+                        val header = PartTimeBotEngine.parseHeader(hdrText)
+                        ptOcrBitmap(supBmp, gen) { supText ->
+                            if (!ptIsActive(gen)) return@ptOcrBitmap
+                            val sc = PartTimeBotEngine.parseSuperClear(supText)
+                            if (sc != null) ptPickedLocal = sc.picked
+                            if (header == null) {
+                                if (ptRetries < 2) {
+                                    ptRetries++
+                                    ptReadSelectInfo(gen, 400)
+                                } else {
+                                    ptRetries = 0
+                                    ptFinish("자격 요건을 못 읽음 · 중지")
+                                }
+                                return@ptOcrBitmap
+                            }
+                            ptRetries = 0
+                            ptHeaderSatisfied = header.satisfied
+                            ptHeaderTotal = header.total.coerceIn(1, PT_ROW_MAX)
+                            ptReadRows(gen)
+                        }
+                    }
+                }
+            }
+        }, delayMs)
+    }
+
+    /** 요건 줄마다: 제목 OCR + 카운터 OCR + ✓ 픽셀 비율을 한 번에 캴처해서 읽는다. */
+    private fun ptReadRows(gen: Int) {
+        if (!ptIsActive(gen)) return
+        val w = screenW
+        val n = ptHeaderTotal.coerceIn(1, PT_ROW_MAX)
+        val worker = workerHandler
+        if (worker == null) {
+            ptFinish("캡처 준비 안 됨")
+            return
+        }
+        worker.post {
+            val caps = ArrayList<PtRowCap>()
+            val img = grabLatestImage()
+            if (img != null) {
+                try {
+                    for (i in 0 until n) {
+                        val cy = PartTimeBotEngine.rowCenterW(n, i) * w
+                        val y0 = (cy - PT_REQ_ROW_HALF * w).toInt()
+                        val y1 = (cy + PT_REQ_ROW_HALF * w).toInt()
+                        val checkBright = brightRatio(
+                            img,
+                            intArrayOf((PT_REQ_CHECK_X0 * w).toInt(), y0, (PT_REQ_CHECK_X1 * w).toInt(), y1),
+                            150
+                        )
+                        val titleWhite = brightRatio(
+                            img,
+                            intArrayOf((PT_REQ_WHITE_X0 * w).toInt(), y0, (PT_REQ_WHITE_X1 * w).toInt(), y1),
+                            170
+                        )
+                        val t = cropBand(img, (PT_REQ_TITLE_X0 * w).toInt(), y0, (PT_REQ_TITLE_X1 * w).toInt(), y1)
+                            ?.let { upscale2x(it) }
+                        val c = cropBand(img, (PT_REQ_CNT_X0 * w).toInt(), y0, (PT_REQ_CNT_X1 * w).toInt(), y1)
+                            ?.let { upscale2x(it) }
+                        caps.add(PtRowCap(t, c, checkBright, titleWhite))
+                    }
+                } catch (t: Throwable) {
+                    Log.w(TAG, "pt rows capture failed", t)
+                } finally {
+                    try {
+                        img.close()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            mainHandler.post {
+                if (!ptIsActive(gen)) {
+                    for (c in caps) {
+                        c.title?.recycle()
+                        c.counter?.recycle()
+                    }
+                    return@post
+                }
+                val reqs = ArrayList<PartTimeBotEngine.Requirement?>()
+                val statuses = ArrayList<Boolean?>()
+                val counters = ArrayList<PartTimeBotEngine.ReqCounter?>()
+                ptOcrRowsChain(gen, n, caps, 0, reqs, statuses, counters)
+            }
+        }
+    }
+
+    private fun ptOcrRowsChain(
+        gen: Int,
+        n: Int,
+        caps: List<PtRowCap>,
+        idx: Int,
+        reqs: MutableList<PartTimeBotEngine.Requirement?>,
+        statuses: MutableList<Boolean?>,
+        counters: MutableList<PartTimeBotEngine.ReqCounter?>
+    ) {
+        if (!ptIsActive(gen)) {
+            for (k in idx until caps.size) {
+                caps[k].title?.recycle()
+                caps[k].counter?.recycle()
+            }
+            return
+        }
+        if (idx >= n) {
+            ptReqs = reqs
+            ptStatuses = statuses
+            ptCounters = counters
+            ptOnSelectInfoDone(gen)
+            return
+        }
+        val cap = caps[idx]
+        val sat = PartTimeBotEngine.isRowSatisfied(cap.checkBright, cap.titleWhite)
+        ptOcrBitmap(cap.title, gen) { titleText ->
+            if (!ptIsActive(gen)) return@ptOcrBitmap
+            val req = PartTimeBotEngine.parseRequirement(titleText)
+            ptOcrBitmap(cap.counter, gen) { cntText ->
+                if (!ptIsActive(gen)) return@ptOcrBitmap
+                reqs.add(req)
+                statuses.add(sat)
+                counters.add(PartTimeBotEngine.parseCounter(cntText))
+                ptOcrRowsChain(gen, n, caps, idx + 1, reqs, statuses, counters)
+            }
+        }
+    }
+
+    private fun ptOnSelectInfoDone(gen: Int) {
+        if (!ptIsActive(gen)) return
+        val picked = ptPickedLocal
+        val plan = PartTimeBotEngine.planSelect(ptReqs, ptStatuses, ptCounters, picked)
+        Log.i(
+            TAG, "pt plan: picked=" + picked + " kind=" + plan.kind + " row=" + plan.rowIndex +
+                " need=" + plan.need + " statuses=" + ptStatuses + " counters=" + ptCounters
+        )
+        // 이전 타일 탭이 요건을 진전시켰는지 확인
+        if (ptTapPendingRow >= 0) {
+            val progressed = when (plan.kind) {
+                PartTimeBotEngine.PlanKind.ALL_SATISFIED -> true
+                PartTimeBotEngine.PlanKind.PICK_FOR_ROW -> {
+                    val st = ptStatuses.getOrNull(ptTapPendingRow)
+                    val cur = ptCounters.getOrNull(ptTapPendingRow)?.have ?: -1
+                    st == true || plan.rowIndex != ptTapPendingRow ||
+                        (ptTapHaveBefore >= 0 && cur > ptTapHaveBefore)
+                }
+                else -> false
+            }
+            if (progressed) ptMissTaps = 0 else ptMissTaps++
+            ptTapPendingRow = -1
+            if (ptMissTaps >= 2) {
+                ptFinish("요건 진전 없음 · 중지")
+                return
+            }
+        }
+        when (plan.kind) {
+            PartTimeBotEngine.PlanKind.ALL_SATISFIED -> ptGoStartCheck(gen)
+            PartTimeBotEngine.PlanKind.UNREADABLE -> ptFinish("자격 요건을 해석 못함 · 중지")
+            PartTimeBotEngine.PlanKind.PICK_FOR_ROW -> {
+                val req = plan.requirement
+                if (req == null || plan.need <= 0 || ptTileTaps >= PT_MAX_TILE_TAPS) {
+                    ptFinish("쿠키를 더 고를 수 없어요 · 중지")
+                    return
+                }
+                val deselect = PartTimeBotEngine.filterDeselectIds(req)
+                if (deselect.isEmpty()) {
+                    ptFinish("요건을 필터로 찾을 수 없어요 · 중지")
+                    return
+                }
+                ptCurrentRow = plan.rowIndex
+                ptPlanNeed = plan.need
+                ptSetStatus(
+                    "요건 " + (plan.rowIndex + 1) + "/" + ptReqs.size + " " + req.describe() +
+                        " · 골라보기 여는 중"
+                )
+                ptStartFilter(gen, deselect, "REQ", plan.need)
+            }
+        }
+    }
+
+    // ---- 골라보기 필터 ----
+
+    private fun ptStartFilter(gen: Int, deselectIds: List<String>, mode: String, need: Int) {
+        if (!ptIsActive(gen)) return
+        ptTileMode = mode
+        ptTilesLeft = need
+        ptFilterQueue = deselectIds
+        ptFilterIdx = 0
+        val pt = AutoMoveAccessibilityService.ptFilterPoint(screenW.toFloat(), screenH.toFloat())
+        if (!ptTapPoint(pt, gen)) return
+        ptFullProbe(gen, 750, PtState.FILTER_WAIT)
+    }
+
+    private fun ptOnFilterWait(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
+        when (screen) {
+            PartTimeBotEngine.Screen.FILTER -> {
+                ptRetries = 0
+                val pt = AutoMoveAccessibilityService.ptFilterAllPoint(screenW.toFloat(), screenH.toFloat())
+                if (!ptTapPoint(pt, gen)) return
+                ptSetStatus("골라보기 · 모두 선택")
+                ptFilterIdx = 0
+                ptPost(gen, 500) { ptFilterTapNext(gen) }
+            }
+            else -> {
+                if (ptRetries < 2) {
+                    ptRetries++
+                    val pt = AutoMoveAccessibilityService.ptFilterPoint(screenW.toFloat(), screenH.toFloat())
+                    if (!ptTapPoint(pt, gen)) return
+                    ptFullProbe(gen, 750, PtState.FILTER_WAIT)
+                } else {
+                    ptRetries = 0
+                    ptFinish("골라보기 필터를 열지 못했어요 · 중지")
+                }
+            }
+        }
+    }
+
+    /** "모두 선택"(전체 선택) 뒤에 이 요건만 남기도록 해당 분류의 다른 버튼들을 차례로 끈다 */
+    private fun ptFilterTapNext(gen: Int) {
+        if (!ptIsActive(gen)) return
+        if (ptFilterIdx < ptFilterQueue.size) {
+            val id = ptFilterQueue[ptFilterIdx]
+            val pt = AutoMoveAccessibilityService.ptFilterPoint(
+                id, screenW.toFloat(), screenH.toFloat()
+            )
+            ptFilterIdx++
+            if (pt != null) AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+            ptPost(gen, PT_FILTER_TAP_GAP_MS) { ptFilterTapNext(gen) }
+        } else {
+            val dp = AutoMoveAccessibilityService.ptFilterDismissPoint(screenW.toFloat(), screenH.toFloat())
+            if (!ptTapPoint(dp, gen)) return
+            ptSetStatus("필터 적용 · 팝업 닫기")
+            ptFullProbe(gen, 750, PtState.FILTER_CLOSE_WAIT)
+        }
+    }
+
+    private fun ptOnFilterCloseWait(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
+        when (screen) {
+            PartTimeBotEngine.Screen.FILTER -> {
+                if (ptRetries < 2) {
+                    ptRetries++
+                    val dp = AutoMoveAccessibilityService.ptFilterDismissPoint(screenW.toFloat(), screenH.toFloat())
+                    if (!ptTapPoint(dp, gen)) return
+                    ptFullProbe(gen, 700, PtState.FILTER_CLOSE_WAIT)
+                } else {
+                    ptRetries = 0
+                    ptFinish("필터 팝업을 닫지 못했어요 · 중지")
+                }
+            }
+            PartTimeBotEngine.Screen.SELECT -> {
+                ptRetries = 0
+                ptTileIndex = 0
+                ptSetStatus(if (ptTileMode == "FILL") "빈 자리 쿠키 고르는 중" else "요건에 맞는 쿠키 고르는 중")
+                ptScanTile(gen, 150)
+            }
+            else -> {
+                if (ptRetries < 2) {
+                    ptRetries++
+                    ptFullProbe(gen, 600, PtState.FILTER_CLOSE_WAIT)
+                } else {
+                    ptRetries = 0
+                    ptFinish("동행 쿠키 화면을 확인하지 못했어요 · 중지")
+                }
+            }
+        }
+    }
+
+    // ---- 그리드에서 쿠키 타일 고르기 ----
+
+    private fun ptScanTile(gen: Int, delayMs: Long) {
+        if (!ptIsActive(gen)) return
+        ptState = PtState.TILE_SCAN
+        if (ptTilesLeft <= 0) {
+            ptTilePhaseDone(gen, 300)
+            return
+        }
+        if (ptTileIndex >= PartTimeBotEngine.GRID_COLS * PartTimeBotEngine.GRID_ROWS) {
+            ptTilePhaseDone(gen, 300)
+            return
+        }
+        val idx = ptTileIndex
+        ptTileIndex++
+        val col = idx % PartTimeBotEngine.GRID_COLS
+        val row = idx / PartTimeBotEngine.GRID_COLS
+        mainHandler.postDelayed({
+            if (!ptIsActive(gen)) return@postDelayed
+            val worker = workerHandler
+            if (worker == null) {
+                ptFinish("캡처 준비 안 됨")
+                return@postDelayed
+            }
+            val w = screenW
+            val c = AutoMoveAccessibilityService.ptTilePoint(col, row, screenW.toFloat(), screenH.toFloat())
+            val half = (PT_TILE_HALF * w).toInt()
+            worker.post {
+                var out: Bitmap? = null
+                val img = grabLatestImage()
+                if (img != null) {
+                    try {
+                        val b = cropBand(img, c.x - half, c.y - half, c.x + half, c.y + half)
+                        if (b != null) out = upscale2x(b)
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "pt tile crop failed", t)
+                    } finally {
+                        try {
+                            img.close()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+                val bmp = out
+                mainHandler.post {
+                    if (!ptIsActive(gen)) {
+                        bmp?.recycle()
+                        return@post
+                    }
+                    ptOcrBitmap(bmp, gen) { text ->
+                        if (!ptIsActive(gen)) return@ptOcrBitmap
+                        if (PartTimeBotEngine.isPickedTileText(text)) {
+                            // 이미 편성된 쿠키 → 건넌다
+                            ptScanTile(gen, 40)
+                            return@ptOcrBitmap
+                        }
+                        if (!AutoMoveAccessibilityService.tap(c.x.toFloat(), c.y.toFloat())) {
+                            ptFinish(getString(R.string.crumbs_tap_failed))
+                            return@ptOcrBitmap
+                        }
+                        ptTileTaps++
+                        ptTilesLeft--
+                        ptPickedLocal = (ptPickedLocal + 1).coerceAtMost(PartTimeBotEngine.MAX_SLOTS)
+                        if (ptTileMode == "REQ") {
+                            ptTapPendingRow = ptCurrentRow
+                            ptTapHaveBefore = ptCounters.getOrNull(ptCurrentRow)?.have ?: -1
+                        }
+                        Log.i(TAG, "pt tap tile r" + row + " c" + col + " mode=" + ptTileMode + " picked=" + ptPickedLocal)
+                        ptSetStatus("쿠키 선택 (" + (row + 1) + "행 " + (col + 1) + "열)")
+                        if (ptTilesLeft <= 0) {
+                            ptTilePhaseDone(gen, 900)
+                        } else if (ptTileMode == "FILL") {
+                            ptScanTile(gen, 700)
+                        } else {
+                            // 요건 모드: 한 장마다 다시 읽어 다음 판단 (다른 요건도 함께 채워졌는지 반영)
+                            ptReadSelectInfo(gen, 900)
+                        }
+                    }
+                }
+            }
+        }, delayMs)
+    }
+
+    private fun ptTilePhaseDone(gen: Int, delayMs: Long) {
+        if (!ptIsActive(gen)) return
+        if (ptTileMode == "FILL") {
+            ptPost(gen, delayMs) { ptGoStartCheck(gen) }
+        } else {
+            ptPost(gen, delayMs) { ptReadSelectInfo(gen, 0) }
+        }
+    }
+
+    // ---- 아르바이트 시작 버튼 확인 → 탭 ----
+
+    private fun ptGoStartCheck(gen: Int) {
+        if (!ptIsActive(gen)) return
+        ptFullProbe(gen, 100, PtState.START_CHECK)
+    }
+
+    private fun ptOnStartCheckProbe(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
+        when (screen) {
+            PartTimeBotEngine.Screen.SELECT -> {
+                ptRetries = 0
+                val sc = PartTimeBotEngine.parseSuperClear(text)
+                if (sc != null) ptPickedLocal = sc.picked
+                val w = screenW
+                val rect = intArrayOf(
+                    (PT_STARTBOX_X0 * w).toInt(), (PT_STARTBOX_Y0 * w).toInt(),
+                    (PT_STARTBOX_X1 * w).toInt(), (PT_STARTBOX_Y1 * w).toInt()
+                )
+                val worker = workerHandler
+                if (worker == null) {
+                    ptFinish("캡처 준비 안 됨")
+                    return
+                }
+                worker.post {
+                    var ratio = 0.0
+                    val img = grabLatestImage()
+                    if (img != null) {
+                        try {
+                            ratio = orangeRatio(img, rect)
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "pt start button scan failed", t)
+                        } finally {
+                            try {
+                                img.close()
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }
+                    val r = ratio
+                    mainHandler.post {
+                        if (ptIsActive(gen)) ptOnStartButton(gen, r)
+                    }
+                }
+            }
+            PartTimeBotEngine.Screen.RESULT -> {
+                val pt = AutoMoveAccessibilityService.advancePoint(screenW.toFloat(), screenH.toFloat())
+                if (!ptTapPoint(pt, gen)) return
+                ptFullProbe(gen, 1000, PtState.RESULT_WAIT)
+            }
+            else -> {
+                if (ptRetries < 2) {
+                    ptRetries++
+                    ptFullProbe(gen, 600, PtState.START_CHECK)
+                } else {
+                    ptRetries = 0
+                    ptFinish("동행 쿠키 화면 아님 · 중지")
+                }
+            }
+        }
+    }
+
+    private fun ptOnStartButton(gen: Int, orangeRatio: Double) {
+        if (!ptIsActive(gen)) return
+        val enabled = PartTimeBotEngine.isStartEnabled(orangeRatio)
+        Log.i(
+            TAG, "pt start button orange=" + String.format(Locale.US, "%.3f", orangeRatio) +
+                " enabled=" + enabled + " picked=" + ptPickedLocal
+        )
+        if (enabled) {
+            val pt = AutoMoveAccessibilityService.ptStartPoint(screenW.toFloat(), screenH.toFloat())
+            if (!ptTapPoint(pt, gen)) return
+            ptPolls = 0
+            ptSetStatus("아르바이트 시작 탭")
+            ptFullProbe(gen, 1200, PtState.PLAYING)
+            return
+        }
+        val fill = PartTimeBotEngine.fillCount(ptPickedLocal)
+        if (fill > 0 && ptFillTried < 1 && ptTileTaps < PT_MAX_TILE_TAPS) {
+            ptFillTried++
+            ptSetStatus("시작 버튼 비활성 · 남은 " + fill + "자리 채우기")
+            // 필터 초기화(모두 선택) 후 아무 쿠키나 채운다
+            ptStartFilter(gen, emptyList(), "FILL", fill)
+            return
+        }
+        ptFinish("아르바이트 시작 버튼이 비활성 · 중지")
+    }
+
+    private fun ptOnPlaying(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
+        when (screen) {
+            PartTimeBotEngine.Screen.RESULT -> {
+                ptDoneCount++
+                ptSetStatus("CLEAR 확인")
+                val pt = AutoMoveAccessibilityService.advancePoint(screenW.toFloat(), screenH.toFloat())
+                if (!ptTapPoint(pt, gen)) return
+                ptFullProbe(gen, 1000, PtState.RESULT_WAIT)
+            }
+            PartTimeBotEngine.Screen.SELECT -> {
+                ptRetries = 0
+                ptFullProbe(gen, 400, PtState.START)
+            }
+            else -> {
+                if (ptPolls >= PT_MAX_POLLS) {
+                    ptFinish("의뢰 결과 대기 시간 초과 · 중지")
+                } else {
+                    ptPolls++
+                    ptFullProbe(gen, PT_POLL_MS, PtState.PLAYING)
+                }
+            }
+        }
+    }
+
+    private fun ptOnResultWait(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
+        when (screen) {
+            PartTimeBotEngine.Screen.SELECT, PartTimeBotEngine.Screen.POSTER -> {
+                ptRetries = 0
+                val pt = AutoMoveAccessibilityService.ptClosePoint(screenW.toFloat(), screenH.toFloat())
+                if (!ptTapPoint(pt, gen)) return
+                ptSetStatus("결과 확인 · 의뢰 지도로 나가기")
+                ptFullProbe(gen, 800, PtState.EXIT_WAIT)
+            }
+            PartTimeBotEngine.Screen.RESULT -> {
+                if (ptRetries < 2) {
+                    ptRetries++
+                    val pt = AutoMoveAccessibilityService.advancePoint(screenW.toFloat(), screenH.toFloat())
+                    if (!ptTapPoint(pt, gen)) return
+                    ptFullProbe(gen, 1000, PtState.RESULT_WAIT)
+                } else {
+                    ptRetries = 0
+                    ptFinish("결과 화면을 닫지 못했어요 · 중지")
+                }
+            }
+            else -> {
+                if (ptRetries < 3) {
+                    ptRetries++
+                    ptFullProbe(gen, 700, PtState.RESULT_WAIT)
+                } else {
+                    ptRetries = 0
+                    ptFinish("아르바이트 완료")
+                }
+            }
+        }
+    }
+
+    private fun ptOnExitWait(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
+        when (screen) {
+            PartTimeBotEngine.Screen.MAP -> ptFinish("아르바이트 완료 · 의뢰 지도 복귀")
+            PartTimeBotEngine.Screen.SELECT, PartTimeBotEngine.Screen.POSTER -> {
+                if (ptRetries < 2) {
+                    ptRetries++
+                    val pt = AutoMoveAccessibilityService.ptClosePoint(screenW.toFloat(), screenH.toFloat())
+                    if (!ptTapPoint(pt, gen)) return
+                    ptFullProbe(gen, 800, PtState.EXIT_WAIT)
+                } else {
+                    ptRetries = 0
+                    ptFinish("아르바이트 완료")
+                }
+            }
+            else -> {
+                if (CrumbsBotEngine.containsAny(text, "의뢰지도", "부스러기", "교환소")) {
+                    ptFinish("아르바이트 완료 · 의뢰 지도 복귀")
+                } else if (ptRetries < 2) {
+                    ptRetries++
+                    ptFullProbe(gen, 700, PtState.EXIT_WAIT)
+                } else {
+                    ptRetries = 0
+                    ptFinish("아르바이트 완료")
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 아레나 자동 도전 (v5)
+    // ---------------------------------------------------------------------
+
+    private fun arIsActive(gen: Int): Boolean = arRunning && gen == arGen
+
+    private fun arStatusLine(message: String): String {
+        val time = SimpleDateFormat("HH:mm", Locale.KOREA).format(Date(System.currentTimeMillis()))
+        val tickets = if (arTickets >= 0) arTickets.toString() else "?"
+        return "도전 " + arChallenges + " · 승리 " + arWins + " · 새로고침 " +
+            (arFreeRefreshes + arPaidRefreshes) + " · 티켓 " + tickets + " · " + time + " " + message
+    }
+
+    private fun arSetStatus(message: String) {
+        try {
+            Prefs.setArenaStatus(prefs, arStatusLine(message))
+        } catch (_: Throwable) {
+        }
+        refreshOverlay()
+    }
+
+    private fun arTapPoint(pt: Point, gen: Int): Boolean {
+        if (!arIsActive(gen)) return false
+        val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+        if (!ok) arFinish(getString(R.string.crumbs_tap_failed))
+        return ok
+    }
+
+    private fun arPowerText(v: Double?): String {
+        if (v == null) return "?"
+        return CpParser.formatPower(v.roundToLong())
+    }
+
+    /** 5초 틱: 아레나 자동 도전이 켜져 있고 접근성·화면 인식이 준비됐으면 한 바퀴 시작 */
+    private fun maybeAutoArena() {
+        if (!running || arRunning) return
+        if (!Prefs.isArenaAutoEnabled(prefs)) return
+        if (!AutoMoveAccessibilityService.isRunning()) return
+        val now = System.currentTimeMillis()
+        if (arLastAttemptAt > 0L && now - arLastAttemptAt < AR_INTERVAL_MS) return
+        startArenaPass(false)
+    }
+
+    private fun startArenaPass(manual: Boolean) {
+        if (!running) {
+            if (manual) setStatus(getString(R.string.crumbs_status_need_capture))
+            return
+        }
+        if (arRunning) return
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            if (manual) {
+                Prefs.setArenaStatus(prefs, getString(R.string.crumbs_need_accessibility))
+                refreshOverlay()
+            }
+            return
+        }
+        if (!AutoMoveAccessibilityService.tryBeginSequence()) {
+            Log.i(TAG, "arena skipped: another sequence running")
+            if (manual) arSetStatus("다른 동작 실행 중 · 잠시 후 다시")
+            return
+        }
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            AutoMoveAccessibilityService.endSequence()
+            return
+        }
+        arRunning = true
+        arGen++
+        val gen = arGen
+        arRetries = 0
+        arBattlePolls = 0
+        arChallenges = 0
+        arWins = 0
+        arPaidRefreshes = 0
+        arFreeRefreshes = 0
+        arTickets = -1
+        arSetStatus(if (manual) "1회 테스트 시작 · 아레나 확인" else "아레나 자동 시작 · 화면 확인")
+        arFullProbe(gen, 0, ArState.START)
+    }
+
+    /** 즉시 중지: 진행 중인 바퀴를 끓고 시퀀스 잠금을 푼다. */
+    private fun stopArena(reason: String) {
+        val wasRunning = arRunning
+        arRunning = false
+        arGen++
+        if (wasRunning) AutoMoveAccessibilityService.endSequence()
+        arLastAttemptAt = System.currentTimeMillis()
+        try {
+            Prefs.setArenaStatus(prefs, arStatusLine("중지 (" + reason + ")"))
+        } catch (_: Throwable) {
+        }
+        Log.i(TAG, "arena stopped: " + reason)
+        refreshOverlay()
+    }
+
+    private fun arFinish(message: String) {
+        if (!arRunning) return
+        arRunning = false
+        arGen++
+        AutoMoveAccessibilityService.endSequence()
+        arLastAttemptAt = System.currentTimeMillis()
+        try {
+            Prefs.setArenaStatus(prefs, arStatusLine(message))
+        } catch (_: Throwable) {
+        }
+        Log.i(TAG, "arena finished: " + arStatusLine(message))
+        refreshOverlay()
+    }
+
+    private fun arProbeRegion(
+        gen: Int,
+        delayMs: Long,
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+        scale: Int,
+        action: (String) -> Unit
+    ) {
+        if (!arIsActive(gen)) return
+        mainHandler.postDelayed({
+            if (!arIsActive(gen)) return@postDelayed
+            captureRegionNow(x0, y0, x1, y1, scale) { bmp ->
+                arOcrBitmap(bmp, gen) { text -> action(text) }
+            }
+        }, delayMs)
+    }
+
+    private fun arOcrBitmap(bmp: Bitmap?, gen: Int, done: (String) -> Unit) {
+        if (!arIsActive(gen)) {
+            bmp?.recycle()
+            return
+        }
+        if (bmp == null) {
+            done("")
+            return
+        }
+        val rec = recognizer
+        if (rec == null) {
+            bmp.recycle()
+            done("")
+            return
+        }
+        try {
+            rec.process(InputImage.fromBitmap(bmp, 0))
+                .addOnSuccessListener { result -> if (arIsActive(gen)) done(result.text) }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "arena region ocr failed", e)
+                    if (arIsActive(gen)) done("")
+                }
+                .addOnCompleteListener { bmp.recycle() }
+        } catch (t: Throwable) {
+            Log.w(TAG, "arena region ocr start failed", t)
+            bmp.recycle()
+            if (arIsActive(gen)) done("")
+        }
+    }
+
+    private fun arFullProbe(gen: Int, delayMs: Long, state: ArState) {
+        if (!arIsActive(gen)) return
+        arState = state
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            arFinish("화면 크기 없음")
+            return
+        }
+        val x0 = (FA_PROBE_X0 * w).toInt()
+        val x1 = (FA_PROBE_X1 * w).toInt()
+        val y0 = (FA_PROBE_Y0 * w).toInt()
+        val y1 = (h - FA_PROBE_FROM_BOTTOM * w).toInt()
+        arProbeRegion(gen, delayMs, x0, y0, x1, y1, 1) { text ->
+            if (!arIsActive(gen)) return@arProbeRegion
+            arOnProbe(gen, text)
+        }
+    }
+
+    private fun arOnProbe(gen: Int, text: String) {
+        if (!arIsActive(gen)) return
+        val screen = ArenaBotEngine.classifyScreen(text)
+        when (arState) {
+            ArState.START -> arOnStart(gen, text, screen)
+            else -> arFinish("알 수 없는 상태")
+        }
+    }
+
+    private fun arOnStart(gen: Int, text: String, screen: ArenaBotEngine.Screen) {
+        when (screen) {
+            ArenaBotEngine.Screen.ARENA -> {
+                arRetries = 0
+                arBattlePolls = 0
+                arReadInfo(gen, 120)
+            }
+            ArenaBotEngine.Screen.CONFIRM -> {
+                val pt = AutoMoveAccessibilityService.arenaConfirmPoint(screenW.toFloat(), screenH.toFloat())
+                if (!arTapPoint(pt, gen)) return
+                arSetStatus("크리스탈 사용 확인 탭")
+                arFullProbe(gen, AR_AFTER_TAP_MS, ArState.START)
+            }
+            ArenaBotEngine.Screen.RESULT -> {
+                val res = ArenaBotEngine.parseResult(text)
+                if (res == "WIN") arWins++
+                Log.i(TAG, "arena result: " + res)
+                val pt = AutoMoveAccessibilityService.arenaResultNextPoint(screenW.toFloat(), screenH.toFloat())
+                if (!arTapPoint(pt, gen)) return
+                arSetStatus(if (res == "WIN") "승리! 다음 상대 도전" else "결과 확인 · 다음 상대 도전")
+                arFullProbe(gen, AR_AFTER_CHALLENGE_MS, ArState.START)
+            }
+            ArenaBotEngine.Screen.BATTLE -> {
+                if (arBattlePolls >= ArenaBotEngine.BATTLE_MAX_POLLS) {
+                    arFinish("전투 대기 시간 초과 · 중지")
+                    return
+                }
+                arBattlePolls++
+                arFullProbe(gen, AR_BATTLE_POLL_MS, ArState.START)
+            }
+            ArenaBotEngine.Screen.OTHER -> {
+                if (arChallenges > 0 && arBattlePolls < ArenaBotEngine.BATTLE_MAX_POLLS) {
+                    // 도전 직후 전투/전환 화면은 잠시 기다린다
+                    arBattlePolls++
+                    arFullProbe(gen, AR_BATTLE_POLL_MS, ArState.START)
+                } else if (arRetries < 2) {
+                    arRetries++
+                    arFullProbe(gen, 800, ArState.START)
+                } else {
+                    arRetries = 0
+                    arFinish("아레나 화면 아님 · 대기")
+                }
+            }
+        }
+    }
+
+    /** 도전 상대 화면에서: 상대 글자색(빨강/흰) + 상대·내 투력 OCR + 티켓 + 오른쪽 버튼 글자를 한 번에 캴처 */
+    private fun arReadInfo(gen: Int, delayMs: Long) {
+        if (!arIsActive(gen)) return
+        arState = ArState.INFO
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            arFinish("화면 크기 없음")
+            return
+        }
+        mainHandler.postDelayed({
+            if (!arIsActive(gen)) return@postDelayed
+            val worker = workerHandler
+            if (worker == null) {
+                arFinish("캡처 준비 안 됨")
+                return@postDelayed
+            }
+            worker.post {
+                val oppRect = intArrayOf((AR_OPP_X0 * w).toInt(), (AR_OPP_Y0 * w).toInt(), (AR_OPP_X1 * w).toInt(), (AR_OPP_Y1 * w).toInt())
+                val myRect = intArrayOf((AR_MY_X0 * w).toInt(), (AR_MY_Y0 * w).toInt(), (AR_MY_X1 * w).toInt(), (AR_MY_Y1 * w).toInt())
+                val tkRect = intArrayOf((AR_TICKET_X0 * w).toInt(), (AR_TICKET_Y0 * w).toInt(), (AR_TICKET_X1 * w).toInt(), (AR_TICKET_Y1 * w).toInt())
+                val btRect = intArrayOf((AR_RBTN_X0 * w).toInt(), (AR_RBTN_Y0 * w).toInt(), (AR_RBTN_X1 * w).toInt(), (AR_RBTN_Y1 * w).toInt())
+                var oppBmp: Bitmap? = null
+                var myBmp: Bitmap? = null
+                var tkBmp: Bitmap? = null
+                var btBmp: Bitmap? = null
+                var red = 0.0
+                var white = 0.0
+                val img = grabLatestImage()
+                if (img != null) {
+                    try {
+                        red = redPowerRatio(img, oppRect)
+                        white = whitePowerRatio(img, oppRect)
+                        oppBmp = cropBand(img, oppRect[0], oppRect[1], oppRect[2], oppRect[3])?.let { upscaleFactor(it, 3) }
+                        myBmp = cropBand(img, myRect[0], myRect[1], myRect[2], myRect[3])?.let { upscale2x(it) }
+                        tkBmp = cropBand(img, tkRect[0], tkRect[1], tkRect[2], tkRect[3])?.let { upscale2x(it) }
+                        btBmp = cropBand(img, btRect[0], btRect[1], btRect[2], btRect[3])?.let { upscale2x(it) }
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "arena info capture failed", t)
+                    } finally {
+                        try {
+                            img.close()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+                val o = oppBmp
+                val m = myBmp
+                val tk = tkBmp
+                val bt = btBmp
+                mainHandler.post {
+                    if (!arIsActive(gen)) {
+                        o?.recycle()
+                        m?.recycle()
+                        tk?.recycle()
+                        bt?.recycle()
+                        return@post
+                    }
+                    arInfoRed = red
+                    arInfoWhite = white
+                    arOcrBitmap(o, gen) { oppText ->
+                        if (!arIsActive(gen)) return@arOcrBitmap
+                        arInfoOppText = oppText
+                        arOcrBitmap(m, gen) { myText ->
+                            if (!arIsActive(gen)) return@arOcrBitmap
+                            arInfoMyText = myText
+                            arOcrBitmap(tk, gen) { tkText ->
+                                if (!arIsActive(gen)) return@arOcrBitmap
+                                arInfoTicketText = tkText
+                                arOcrBitmap(bt, gen) { btText ->
+                                    if (!arIsActive(gen)) return@arOcrBitmap
+                                    arInfoBtnText = btText
+                                    arDecide(gen)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }, delayMs)
+    }
+
+    private fun arDecide(gen: Int) {
+        if (!arIsActive(gen)) return
+        val tickets = ArenaBotEngine.parseTickets(arInfoTicketText)
+        if (tickets != null) arTickets = tickets
+        val myPower = CrumbsBotEngine.parsePower(arInfoMyText)
+        val enemyPower = CrumbsBotEngine.parsePower(arInfoOppText)
+        val color = ArenaBotEngine.opponentColor(arInfoRed, arInfoWhite)
+        val stronger = ArenaBotEngine.isOpponentStronger(color, enemyPower, myPower)
+        val kind = ArenaBotEngine.classifyRefreshButton(arInfoBtnText)
+        Log.i(
+            TAG, "arena info: tickets=" + tickets + " color=" + color +
+                " red=" + String.format(Locale.US, "%.3f", arInfoRed) +
+                " white=" + String.format(Locale.US, "%.3f", arInfoWhite) +
+                " my=" + myPower + " enemy=" + enemyPower + " stronger=" + stronger + " btn=" + kind
+        )
+        if (ArenaBotEngine.isTicketsEmpty(tickets)) {
+            arFinish("티켓 소진 · 완료")
+            return
+        }
+        if (stronger == null) {
+            if (arRetries < 2) {
+                arRetries++
+                arReadInfo(gen, 500)
+            } else {
+                arRetries = 0
+                arFinish("상대 전투력을 판별하지 못했어요 · 안전 중지")
+            }
+            return
+        }
+        arRetries = 0
+        if (stronger) {
+            val useDiamond = Prefs.isArenaUseDiamondEnabled(prefs)
+            val maxRefresh = Prefs.arenaMaxRefresh(prefs)
+            val decision = ArenaBotEngine.decideRefresh(useDiamond, maxRefresh, arPaidRefreshes, kind)
+            when (decision) {
+                ArenaBotEngine.RefreshDecision.STOP_LIMIT -> {
+                    arFinish("새로고침 안전 한도(" + ArenaBotEngine.limitLabel(maxRefresh) + ") 도달 · 중지")
+                    return
+                }
+                ArenaBotEngine.RefreshDecision.STOP_DIAMOND_OFF -> {
+                    arFinish("강한 상대 · 다이아 새로고침 꺼짐 · 중지")
+                    return
+                }
+                ArenaBotEngine.RefreshDecision.TAP_FREE,
+                ArenaBotEngine.RefreshDecision.TAP_PAID -> {
+                    if (decision == ArenaBotEngine.RefreshDecision.TAP_PAID) {
+                        arPaidRefreshes++
+                    } else {
+                        arFreeRefreshes++
+                    }
+                    val pt = AutoMoveAccessibilityService.arenaRefreshPoint(screenW.toFloat(), screenH.toFloat())
+                    if (!arTapPoint(pt, gen)) return
+                    arSetStatus(
+                        "강한 상대(" + arPowerText(enemyPower) + " > " + arPowerText(myPower) + ") · " +
+                            (if (kind == ArenaBotEngine.RefreshKind.FREE) "다음 상대" else "새로고침") + " 탭"
+                    )
+                    arFullProbe(gen, AR_AFTER_REFRESH_MS, ArState.START)
+                }
+            }
+            return
+        }
+        if (arChallenges >= ArenaBotEngine.MAX_CHALLENGES) {
+            arFinish("도전 상한(" + ArenaBotEngine.MAX_CHALLENGES + "회) 도달 · 중지")
+            return
+        }
+        val pt = AutoMoveAccessibilityService.arenaChallengePoint(screenW.toFloat(), screenH.toFloat())
+        if (!arTapPoint(pt, gen)) return
+        arChallenges++
+        arBattlePolls = 0
+        arSetStatus("도전하기 탭 (나 " + arPowerText(myPower) + " ≥ 상대 " + arPowerText(enemyPower) + ")")
+        arFullProbe(gen, AR_AFTER_CHALLENGE_MS, ArState.START)
+    }
+
+    // ---- v5 공용 픽셀 비율 · 캡처 도우미 ----
+
+    /** ImageReader 의 최신 프레임을 잡는다 (작업 스레드 전용). 없으면 짧게 몇 번 기다린다. */
+    private fun grabLatestImage(): Image? {
+        val reader = imageReader ?: return null
+        for (attempt in 0 until 10) {
+            if (!running) return null
+            val img: Image? = try {
+                reader.acquireLatestImage()
+            } catch (t: Throwable) {
+                Log.w(TAG, "acquireLatestImage failed", t)
+                null
+            }
+            if (img != null) return img
+            try {
+                Thread.sleep(120L)
+            } catch (_: InterruptedException) {
+                break
+            }
+        }
+        return null
+    }
+
+    /** RGBA_8888 버퍼의 [x0,y0)-(x1,y1) 영역에서 조건을 만족하는 픽셀 비율 (step 만큼 건넌다). */
+    private fun pxRatio(
+        image: Image,
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+        step: Int,
+        pred: (Int, Int, Int) -> Boolean
+    ): Double {
+        val w = image.width
+        val h = image.height
+        if (w <= 0 || h <= 0) return 0.0
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        if (pixelStride != 4) return 0.0
+        val limit = buffer.limit()
+        val ax = x0.coerceIn(0, w - 1)
+        val bx = x1.coerceIn(ax + 1, w)
+        val ay = y0.coerceIn(0, h - 1)
+        val by = y1.coerceIn(ay + 1, h)
+        var total = 0
+        var hit = 0
+        var y = ay
+        while (y < by) {
+            val row = y * rowStride
+            var x = ax
+            while (x < bx) {
+                val idx = row + x * 4
+                if (idx + 3 < limit) {
+                    val r = buffer.get(idx).toInt() and 0xFF
+                    val g = buffer.get(idx + 1).toInt() and 0xFF
+                    val b = buffer.get(idx + 2).toInt() and 0xFF
+                    total++
+                    if (pred(r, g, b)) hit++
+                }
+                x += step
+            }
+            y += step
+        }
+        return if (total > 0) hit.toDouble() / total.toDouble() else 0.0
+    }
+
+    /** r·g·b 모두 minCh 이상인 밝은(흰/청록) 픽셀 비율 */
+    private fun brightRatio(image: Image, rect: IntArray, minCh: Int): Double =
+        pxRatio(image, rect[0], rect[1], rect[2], rect[3], 2) { r, g, b ->
+            r >= minCh && g >= minCh && b >= minCh
+        }
+
+    /** "아르바이트 시작" 활성 주황 픽셀 비율 */
+    private fun orangeRatio(image: Image, rect: IntArray): Double =
+        pxRatio(image, rect[0], rect[1], rect[2], rect[3], 2) { r, g, b ->
+            r >= 210 && g >= 110 && g <= 195 && b <= 80
+        }
+
+    /** 상대 전투력 "빨간 글자" 픽셀 비율 (나보다 셀 때 나오는 주황·빨강) */
+    private fun redPowerRatio(image: Image, rect: IntArray): Double =
+        pxRatio(image, rect[0], rect[1], rect[2], rect[3], 1) { r, g, b ->
+            r >= 200 && g >= 70 && g <= 205 && b <= 130 && (r - b) >= 110
+        }
+
+    /** 상대 전투력 "흰 글자" 픽셀 비율 (나보다 약하거나 같을 때) */
+    private fun whitePowerRatio(image: Image, rect: IntArray): Double =
+        pxRatio(image, rect[0], rect[1], rect[2], rect[3], 1) { r, g, b ->
+            r >= 200 && g >= 200 && b >= 200
+        }
+
+    // ---------------------------------------------------------------------
     // 오버레이 표시
     // ---------------------------------------------------------------------
 
@@ -3404,7 +5065,11 @@ class OverlayService : Service() {
             crumbsIntervalMin = Prefs.crumbsIntervalMin(prefs),
             crumbsBusy = crumbsRunning,
             crumbsFull = Prefs.isCrumbsFullAutoEnabled(prefs),
-            crumbsFullStatus = Prefs.crumbsFullStatus(prefs)
+            crumbsFullStatus = Prefs.crumbsFullStatus(prefs),
+            partTime = Prefs.isPartTimeAutoEnabled(prefs),
+            partTimeStatus = Prefs.partTimeStatus(prefs),
+            arenaAuto = Prefs.isArenaAutoEnabled(prefs),
+            arenaStatus = Prefs.arenaStatus(prefs)
         )
         view.render(model)
     }

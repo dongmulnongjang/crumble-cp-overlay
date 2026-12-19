@@ -65,4 +65,20 @@
     <string name="btn_crumbs_unlock_test">봉인 해제 1회 테스트</string>
     <string name="btn_crumbs_full_stop">즉시 중지</string>
     <string name="crumbs_full_card_help">부스러기 쟁탈전 → 의뢰 지도 화면을 열어 둔 채로 밤새 두면, ① 내 포탈 4곳 수거(+봉인 포탈 해제·보상 받기) ② 12시간 갱신이 되면 지도 새로고침, 정찰 현황이 4/4 미만이면 알바 정찰 보내기 ③ 지도의 \'공격 가능!\' 배지를 찾아 공격 준비 패널을 읽고 ④ 누적 보상 시간이 없으면 넘기고, 내 투력이 상대 이상이거나 누적 시간이 기준(기본 4시간) 이상일 때만 곰젤리를 최대 고용한 뒤 공격 ⑤ \'포탈 공격 성공!\' 에서 새 포탈이 등급·시간당 보상·남은 보상% 로 더 좋을 때만 가장 약한 슬롯과 교체하고 아니면 넘어가요. 접근성 서비스와 화면 인식(2단계)이 켜져 있어야 해요. 기존 \'쟁탈전 수거\'는 풀자동이 켜진 동안 쉬어요.</string>
+
+    <!-- 아르바이트 자동화 (v5) -->
+    <string name="parttime_card_title">아르바이트 자동화 (v5 · 기본 꺼짐)</string>
+    <string name="parttime_switch">아르바이트 자동화 켜기 (아르바이트 모집 → 동행쿠키 고르기 → 시작)</string>
+    <string name="parttime_status_default">최근 상태: 대기 중</string>
+    <string name="btn_parttime_test">지금 1회 진행 테스트</string>
+    <string name="parttime_card_help">아르바이트 모집 포스터 화면에서 켜 두면, ① 포스터의 \'동행쿠키 고르기\'를 누르고 ② 동행 쿠키 화면에서 자격 요건(속성·등급·역할)을 읽어 ③ 골라보기 필터(희귀도/속성/역할)로 맞는 쿠키만 보이게 한 뒤 ④ 그리드에서 고르고 ⑤ \'아르바이트 시작\'이 주황으로 켜지면 눌러 ⑥ 의뢰중 → CLEAR 확인 → 화면 탭 → X 로 의뢰 지도까지 돌아와요. 의뢰 지도에 있으면 빈 정찰 슬롯이 있을 때만 Auto → \'아르바이트 정찰 일괄 보내기\'도 실행해요. 접근성 서비스와 화면 인식(2단계)이 켜져 있어야 해요.</string>
+
+    <!-- 아레나 자동 도전 (v5) -->
+    <string name="arena_card_title">아레나 자동 도전 (v5 · 기본 꺼짐)</string>
+    <string name="arena_switch">아레나 자동 도전 켜기 (약한 상대만 도전 · 티켓 0까지)</string>
+    <string name="arena_diamond_switch">새로고침 다이아 사용 허용 (강한 상대 넘기기)</string>
+    <string name="arena_max_refresh_label">최대 새로고침 안전 한도</string>
+    <string name="arena_status_default">최근 상태: 대기 중</string>
+    <string name="btn_arena_stop">즉시 중지</string>
+    <string name="arena_card_help">아레나 \'도전 상대\' 화면에서 켜 두면, 상대 전투력 글자가 빨강/주황이거나 OCR 투력이 나보다 높으면 오른쪽 초록 버튼(다음 상대 / 새로고침)으로 넘기고, 나보다 약하거나 같으면 \'도전하기\'로 공격해요. 새로고침으로 크리스탈 확인 팝업이 뜨면 \'확인\'을 누르고, WIN/LOSE 결과 화면에서는 \'다음 상대 도전\'을 눌러요. 도전 티켓이 0/6 이 되면 깨끗하게 멈춰요. 접근성 서비스와 화면 인식(2단계)이 켜져 있어야 해요.</string>
 </resources>

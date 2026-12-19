@@ -48,7 +48,11 @@ data class OverlayModel(
     val crumbsIntervalMin: Int = Prefs.DEFAULT_CRUMBS_INTERVAL_MIN,
     val crumbsBusy: Boolean = false,
     val crumbsFull: Boolean = false,
-    val crumbsFullStatus: String = ""
+    val crumbsFullStatus: String = "",
+    val partTime: Boolean = false,
+    val partTimeStatus: String = "",
+    val arenaAuto: Boolean = false,
+    val arenaStatus: String = ""
 )
 
 /**
@@ -75,6 +79,8 @@ class OverlayView(
         fun onBossPresetToggle()
         fun onCrumbsToggle()
         fun onCrumbsFullToggle()
+        fun onPartTimeToggle()
+        fun onArenaToggle()
     }
 
     private val density: Float = context.resources.displayMetrics.density
@@ -102,6 +108,10 @@ class OverlayView(
     private val tvCrumbsStatus = TextView(context)
     private val btnCrumbsFullToggle = TextView(context)
     private val tvCrumbsFullStatus = TextView(context)
+    private val btnPartTimeToggle = TextView(context)
+    private val tvPartTimeStatus = TextView(context)
+    private val btnArenaToggle = TextView(context)
+    private val tvArenaStatus = TextView(context)
 
     private var expanded = false
     private var lastModel: OverlayModel? = null
@@ -538,6 +548,94 @@ class OverlayView(
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
+
+        // 아르바이트 자동화 (v5): [알바: ON/OFF] + 최근 상태 한 줄
+        val ptDivider = View(context)
+        ptDivider.setBackgroundColor(Color.parseColor("#33FFFFFF"))
+        panel.addView(
+            ptDivider,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(8)
+            }
+        )
+
+        val ptRow = LinearLayout(context)
+        ptRow.orientation = LinearLayout.HORIZONTAL
+        ptRow.gravity = Gravity.CENTER_VERTICAL
+        ptRow.setPadding(0, dp(6), 0, 0)
+
+        btnPartTimeToggle.text = "알바: OFF"
+        btnPartTimeToggle.textSize = 12f
+        btnPartTimeToggle.setTypeface(Typeface.DEFAULT_BOLD)
+        btnPartTimeToggle.gravity = Gravity.CENTER
+        btnPartTimeToggle.setPadding(dp(6), dp(2), dp(6), dp(2))
+        btnPartTimeToggle.setOnClickListener { listener.onPartTimeToggle() }
+        ptRow.addView(btnPartTimeToggle, LinearLayout.LayoutParams(0, dp(36), 1f))
+
+        panel.addView(
+            ptRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        tvPartTimeStatus.setTextColor(Color.parseColor("#94A3B8"))
+        tvPartTimeStatus.textSize = 11f
+        tvPartTimeStatus.setPadding(0, dp(4), 0, 0)
+        tvPartTimeStatus.maxLines = 1
+        tvPartTimeStatus.ellipsize = android.text.TextUtils.TruncateAt.END
+        panel.addView(
+            tvPartTimeStatus,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        // 아레나 자동 도전 (v5): [아레나: ON/OFF] + 최근 상태 한 줄
+        val arDivider = View(context)
+        arDivider.setBackgroundColor(Color.parseColor("#33FFFFFF"))
+        panel.addView(
+            arDivider,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(8)
+            }
+        )
+
+        val arRow = LinearLayout(context)
+        arRow.orientation = LinearLayout.HORIZONTAL
+        arRow.gravity = Gravity.CENTER_VERTICAL
+        arRow.setPadding(0, dp(6), 0, 0)
+
+        btnArenaToggle.text = "아레나: OFF"
+        btnArenaToggle.textSize = 12f
+        btnArenaToggle.setTypeface(Typeface.DEFAULT_BOLD)
+        btnArenaToggle.gravity = Gravity.CENTER
+        btnArenaToggle.setPadding(dp(6), dp(2), dp(6), dp(2))
+        btnArenaToggle.setOnClickListener { listener.onArenaToggle() }
+        arRow.addView(btnArenaToggle, LinearLayout.LayoutParams(0, dp(36), 1f))
+
+        panel.addView(
+            arRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        tvArenaStatus.setTextColor(Color.parseColor("#94A3B8"))
+        tvArenaStatus.textSize = 11f
+        tvArenaStatus.setPadding(0, dp(4), 0, 0)
+        tvArenaStatus.maxLines = 1
+        tvArenaStatus.ellipsize = android.text.TextUtils.TruncateAt.END
+        panel.addView(
+            tvArenaStatus,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -781,6 +879,66 @@ class OverlayView(
         tvCrumbsFullStatus.setTextColor(
             when {
                 model.crumbsFull -> Color.parseColor("#CBD5E1")
+                else -> Color.parseColor("#94A3B8")
+            }
+        )
+
+        // 아르바이트 자동화 (v5) 버튼·상태
+        btnPartTimeToggle.text = if (model.partTime) "알바: ON" else "알바: OFF"
+        btnPartTimeToggle.setTextColor(if (model.partTime) Color.WHITE else Color.parseColor("#CBD5E1"))
+        btnPartTimeToggle.background = if (model.partTime) {
+            roundedBg(
+                Color.parseColor("#14532D"),
+                Color.parseColor("#22C55E"),
+                dp(8),
+                dp(1)
+            )
+        } else {
+            roundedBg(
+                Color.parseColor("#2A3444"),
+                Color.parseColor("#475569"),
+                dp(8),
+                dp(1)
+            )
+        }
+        tvPartTimeStatus.text = if (model.partTimeStatus.isEmpty()) {
+            "최근 알바: 대기 중"
+        } else {
+            "최근 알바: " + model.partTimeStatus
+        }
+        tvPartTimeStatus.setTextColor(
+            when {
+                model.partTime -> Color.parseColor("#CBD5E1")
+                else -> Color.parseColor("#94A3B8")
+            }
+        )
+
+        // 아레나 자동 도전 (v5) 버튼·상태
+        btnArenaToggle.text = if (model.arenaAuto) "아레나: ON" else "아레나: OFF"
+        btnArenaToggle.setTextColor(if (model.arenaAuto) Color.WHITE else Color.parseColor("#CBD5E1"))
+        btnArenaToggle.background = if (model.arenaAuto) {
+            roundedBg(
+                Color.parseColor("#14532D"),
+                Color.parseColor("#22C55E"),
+                dp(8),
+                dp(1)
+            )
+        } else {
+            roundedBg(
+                Color.parseColor("#2A3444"),
+                Color.parseColor("#475569"),
+                dp(8),
+                dp(1)
+            )
+        }
+        tvArenaStatus.text = if (model.arenaStatus.isEmpty()) {
+            "최근 아레나: 대기 중"
+        } else {
+            "최근 아레나: " + model.arenaStatus
+        }
+        tvArenaStatus.setTextColor(
+            when {
+                model.arenaAuto -> Color.parseColor("#CBD5E1")
                 else -> Color.parseColor("#94A3B8")
             }
         )

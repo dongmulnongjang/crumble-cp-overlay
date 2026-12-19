@@ -83,6 +83,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnCrumbsFullStop: Button
     private var updatingFullUi = false
 
+    // 아르바이트 자동화 (v5) 카드
+    private lateinit var switchPartTimeAuto: SwitchCompat
+    private lateinit var tvPartTimeStatus: TextView
+    private lateinit var btnPartTimeTest: Button
+
+    // 아레나 자동 도전 (v5) 카드
+    private lateinit var switchArenaAuto: SwitchCompat
+    private lateinit var switchArenaUseDiamond: SwitchCompat
+    private lateinit var spArenaMaxRefresh: Spinner
+    private lateinit var tvArenaStatus: TextView
+    private lateinit var btnArenaStop: Button
+    private var updatingArenaUi = false
+
     private val captureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -187,6 +200,37 @@ class MainActivity : AppCompatActivity() {
         updateUi()
     }
 
+    private val partTimeSwitchListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        prefs.edit().putBoolean(Prefs.KEY_PARTTIME_AUTO, checked).apply()
+        if (checked && !AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+            Toast.makeText(
+                this,
+                "접근성 서비스에서 '동물농장 편해져라 얍'을 켜 주세요. 설정 화면으로 이동합니다.",
+                Toast.LENGTH_LONG
+            ).show()
+            openAccessibilitySettings()
+        }
+        updateUi()
+    }
+
+    private val arenaSwitchListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        prefs.edit().putBoolean(Prefs.KEY_ARENA_AUTO, checked).apply()
+        if (checked && !AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+            Toast.makeText(
+                this,
+                "접근성 서비스에서 '동물농장 편해져라 얍'을 켜 주세요. 설정 화면으로 이동합니다.",
+                Toast.LENGTH_LONG
+            ).show()
+            openAccessibilitySettings()
+        }
+        updateUi()
+    }
+
+    private val arenaDiamondListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        prefs.edit().putBoolean(Prefs.KEY_ARENA_USE_DIAMOND, checked).apply()
+        updateUi()
+    }
+
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         runOnUiThread { updateUi() }
     }
@@ -238,6 +282,18 @@ class MainActivity : AppCompatActivity() {
         tvCrumbsFullStatus = findViewById(R.id.tvCrumbsFullStatus)
         btnCrumbsUnlockTest = findViewById(R.id.btnCrumbsUnlockTest)
         btnCrumbsFullStop = findViewById(R.id.btnCrumbsFullStop)
+
+        // 아르바이트 자동화 (v5) 카드
+        switchPartTimeAuto = findViewById(R.id.switchPartTimeAuto)
+        tvPartTimeStatus = findViewById(R.id.tvPartTimeStatus)
+        btnPartTimeTest = findViewById(R.id.btnPartTimeTest)
+
+        // 아레나 자동 도전 (v5) 카드
+        switchArenaAuto = findViewById(R.id.switchArenaAuto)
+        switchArenaUseDiamond = findViewById(R.id.switchArenaUseDiamond)
+        spArenaMaxRefresh = findViewById(R.id.spArenaMaxRefresh)
+        tvArenaStatus = findViewById(R.id.tvArenaStatus)
+        btnArenaStop = findViewById(R.id.btnArenaStop)
 
         findViewById<Button>(R.id.btnPermission).setOnClickListener { openOverlaySettings() }
         findViewById<Button>(R.id.btnStart).setOnClickListener { onStartClicked() }
@@ -307,6 +363,28 @@ class MainActivity : AppCompatActivity() {
         btnCrumbsUnlockTest.setOnClickListener { runCrumbsFullTest() }
         btnCrumbsFullStop.setOnClickListener { stopCrumbsFull() }
 
+        // 아르바이트 자동화 (v5)
+        switchPartTimeAuto.setOnCheckedChangeListener(partTimeSwitchListener)
+        btnPartTimeTest.setOnClickListener { runPartTimeTest() }
+
+        // 아레나 자동 도전 (v5)
+        switchArenaAuto.setOnCheckedChangeListener(arenaSwitchListener)
+        switchArenaUseDiamond.setOnCheckedChangeListener(arenaDiamondListener)
+        spArenaMaxRefresh.adapter = buildArenaMaxRefreshAdapter()
+        spArenaMaxRefresh.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (updatingArenaUi) return
+                val value = Prefs.ARENA_MAX_REFRESH_CHOICES.getOrElse(position) {
+                    Prefs.DEFAULT_ARENA_MAX_REFRESH
+                }
+                Prefs.setArenaMaxRefresh(prefs, value)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {
+            }
+        }
+        btnArenaStop.setOnClickListener { stopArena() }
+
         rgMode.setOnCheckedChangeListener(modeListener)
     }
 
@@ -347,6 +425,15 @@ class MainActivity : AppCompatActivity() {
         return adapter
     }
 
+    private fun buildArenaMaxRefreshAdapter(): ArrayAdapter<String> {
+        val labels = ArrayList<String>()
+        for (v in Prefs.ARENA_MAX_REFRESH_CHOICES) {
+            labels.add(if (v <= 0) "무제한" else v.toString() + "회")
+        }
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        return adapter
+    }
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun openOverlaySettings() {
@@ -568,6 +655,61 @@ class MainActivity : AppCompatActivity() {
             }
             startService(intent)
             Toast.makeText(this, "풀자동을 즉시 멈췄어요.", Toast.LENGTH_SHORT).show()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "중지하지 못했어요: ${t.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 아르바이트 자동화 (v5)
+    // ---------------------------------------------------------------------
+
+    private fun runPartTimeTest() {
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            Toast.makeText(
+                this,
+                "먼저 '접근성 서비스 허용'으로 서비스를 켜 주세요.",
+                Toast.LENGTH_LONG
+            ).show()
+            if (!AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+                openAccessibilitySettings()
+            }
+            return
+        }
+        if (!prefs.getBoolean(Prefs.KEY_RUNNING, false)) {
+            Toast.makeText(
+                this,
+                "먼저 2단계 '화면 인식 시작'을 눌러 주세요.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        try {
+            val intent = Intent(this, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_PARTTIME_TEST
+            }
+            startService(intent)
+            Toast.makeText(
+                this,
+                "아르바이트 1회 테스트를 시작했어요. 아르바이트 모집 포스터나 동행 쿠키 화면에서 진행해요.",
+                Toast.LENGTH_LONG
+            ).show()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "테스트를 시작하지 못했어요: ${t.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 아레나 자동 도전 (v5)
+    // ---------------------------------------------------------------------
+
+    private fun stopArena() {
+        try {
+            val intent = Intent(this, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_ARENA_STOP
+            }
+            startService(intent)
+            Toast.makeText(this, "아레나 자동 도전을 즉시 멈췄어요.", Toast.LENGTH_SHORT).show()
         } catch (t: Throwable) {
             Toast.makeText(this, "중지하지 못했어요: ${t.message}", Toast.LENGTH_LONG).show()
         }
@@ -882,5 +1024,29 @@ class MainActivity : AppCompatActivity() {
         updatingFullUi = false
 
         tvCrumbsFullStatus.text = "최근 상태: " + Prefs.crumbsFullStatus(prefs)
+
+        // ---- 아르바이트 자동화 (v5) 카드 ----
+        switchPartTimeAuto.setOnCheckedChangeListener(null)
+        switchPartTimeAuto.isChecked = Prefs.isPartTimeAutoEnabled(prefs)
+        switchPartTimeAuto.setOnCheckedChangeListener(partTimeSwitchListener)
+        tvPartTimeStatus.text = "최근 상태: " + Prefs.partTimeStatus(prefs)
+
+        // ---- 아레나 자동 도전 (v5) 카드 ----
+        switchArenaAuto.setOnCheckedChangeListener(null)
+        switchArenaAuto.isChecked = Prefs.isArenaAutoEnabled(prefs)
+        switchArenaAuto.setOnCheckedChangeListener(arenaSwitchListener)
+
+        switchArenaUseDiamond.setOnCheckedChangeListener(null)
+        switchArenaUseDiamond.isChecked = Prefs.isArenaUseDiamondEnabled(prefs)
+        switchArenaUseDiamond.setOnCheckedChangeListener(arenaDiamondListener)
+
+        updatingArenaUi = true
+        val arenaIdx = Prefs.ARENA_MAX_REFRESH_CHOICES.indexOf(Prefs.arenaMaxRefresh(prefs))
+        if (arenaIdx >= 0 && spArenaMaxRefresh.selectedItemPosition != arenaIdx) {
+            spArenaMaxRefresh.setSelection(arenaIdx)
+        }
+        updatingArenaUi = false
+
+        tvArenaStatus.text = "최근 상태: " + Prefs.arenaStatus(prefs)
     }
 }

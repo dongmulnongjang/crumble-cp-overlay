@@ -53,6 +53,21 @@ object Prefs {
     val CRUMBS_STRONG_HOUR_CHOICES = intArrayOf(4, 6, 8, 0)
     const val DEFAULT_CRUMBS_FULL_STATUS = "대기 중"
 
+    // ---- 아르바이트 자동화 (v5 · 기본 OFF) ----
+    const val KEY_PARTTIME_AUTO = "parttime_auto_enabled"     // 아르바이트 자동화 마스터 스위치 (기본 false)
+    const val KEY_PARTTIME_STATUS = "parttime_status"         // 최근 아르바이트 상태 문자열
+
+    // ---- 아레나 자동 도전 (v5 · 기본 OFF) ----
+    const val KEY_ARENA_AUTO = "arena_auto_enabled"           // 아레나 자동 도전 마스터 스위치 (기본 false)
+    const val KEY_ARENA_USE_DIAMOND = "arena_use_diamond"     // 새로고침 다이아 사용 허용 (기본 true)
+    const val KEY_ARENA_MAX_REFRESH = "arena_max_refresh"     // 최대 새로고침 안전 한도: 20/50/100/0(무제한)
+    const val KEY_ARENA_STATUS = "arena_status"               // 최근 아레나 상태 문자열
+
+    const val DEFAULT_ARENA_MAX_REFRESH = 50
+    val ARENA_MAX_REFRESH_CHOICES = intArrayOf(20, 50, 100, 0)
+    const val DEFAULT_PARTTIME_STATUS = "대기 중"
+    const val DEFAULT_ARENA_STATUS = "대기 중"
+
     const val DEFAULT_BOSS_MOVE_MS = 2000L
     const val MIN_BOSS_MOVE_MS = 500L
     const val MAX_BOSS_MOVE_MS = 4000L
@@ -250,5 +265,50 @@ object Prefs {
 
     fun setCrumbsFullStatus(p: SharedPreferences, text: String) {
         p.edit().putString(KEY_CRUMBS_FULL_STATUS, text).apply()
+    }
+
+    // ---------------------------------------------------------------------
+    // 아르바이트 자동화 (v5)
+    // ---------------------------------------------------------------------
+
+    /** 아르바이트 자동화 스위치 (기본 OFF) */
+    fun isPartTimeAutoEnabled(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_PARTTIME_AUTO, false)
+
+    fun partTimeStatus(p: SharedPreferences): String =
+        p.getString(KEY_PARTTIME_STATUS, DEFAULT_PARTTIME_STATUS) ?: DEFAULT_PARTTIME_STATUS
+
+    fun setPartTimeStatus(p: SharedPreferences, text: String) {
+        p.edit().putString(KEY_PARTTIME_STATUS, text).apply()
+    }
+
+    // ---------------------------------------------------------------------
+    // 아레나 자동 도전 (v5)
+    // ---------------------------------------------------------------------
+
+    /** 아레나 자동 도전 스위치 (기본 OFF) */
+    fun isArenaAutoEnabled(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_ARENA_AUTO, false)
+
+    /** 새로고침 다이아 사용 허용 (기본 ON — 사용자 요청) */
+    fun isArenaUseDiamondEnabled(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_ARENA_USE_DIAMOND, true)
+
+    /** 최대 새로고침 안전 한도. 목록(20/50/100/0)에 없으면 기본 50. 0 = 무제한 */
+    fun arenaMaxRefresh(p: SharedPreferences): Int {
+        val v = p.getInt(KEY_ARENA_MAX_REFRESH, DEFAULT_ARENA_MAX_REFRESH)
+        return if (ARENA_MAX_REFRESH_CHOICES.contains(v)) v else DEFAULT_ARENA_MAX_REFRESH
+    }
+
+    fun setArenaMaxRefresh(p: SharedPreferences, value: Int) {
+        val v = if (ARENA_MAX_REFRESH_CHOICES.contains(value)) value else DEFAULT_ARENA_MAX_REFRESH
+        p.edit().putInt(KEY_ARENA_MAX_REFRESH, v).apply()
+    }
+
+    fun arenaStatus(p: SharedPreferences): String =
+        p.getString(KEY_ARENA_STATUS, DEFAULT_ARENA_STATUS) ?: DEFAULT_ARENA_STATUS
+
+    fun setArenaStatus(p: SharedPreferences, text: String) {
+        p.edit().putString(KEY_ARENA_STATUS, text).apply()
     }
 }

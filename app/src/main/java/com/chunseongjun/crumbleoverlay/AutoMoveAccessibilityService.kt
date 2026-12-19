@@ -117,6 +117,67 @@ class AutoMoveAccessibilityService : AccessibilityService() {
         const val ADVANCE_X = 0.50f
         const val ADVANCE_Y = 0.50f
 
+        // -----------------------------------------------------------------
+        // 아르바이트 자동화 (v5) 탭 좌표 — 화면 폭 W 기준 비율, 아래쪽 UI 는 y = H - k*W
+        // (실제 스크린샷 955x2048 · 영상 프레임 420x902 실측)
+        //  * 포스터 초록 버튼 "동행쿠키 고르기": 중심 (0.50W, 아래 0.293W)
+        //  * 동행 쿠키 화면 아래 막대: 골라보기 (0.065W, 0.072W) / X (0.494W, 0.078W) /
+        //    아르바이트 시작 (0.783W, 0.085W)
+        //  * 골라보기 필터 팝업 (955x2048 스크린샷 1000325768 실측): 팝업은 아래 막대 바로 위에
+        //    붙어 있어 아래 기준으로 잡는다.
+        //      희귀도 줄1 TSSR·SP·SSR·SR  k=1.2921 | 줄2 R·U·C  k=1.1623
+        //      속성 불·물·풀·빛·어둠        k=0.9822 | 역할 방어·근거리·원거리·지원  k=0.8021
+        //      모두 선택 (0.4942W, k=0.3832)
+        //  * 팝업 바깥(위쪽 어두운 영역)을 탭하면 닫힌다: (0.05W, 위에서 0.25W)
+        //  * 쿠키 그리드: 열 중심 0.1377W + 0.1814W*col (5열), 행 중심 0.9712W + 0.2204W*row (5행)
+        // -----------------------------------------------------------------
+        const val PT_PICK_COOKIE_X = 0.50f
+        const val PT_PICK_COOKIE_FROM_BOTTOM = 0.293f
+        const val PT_FILTER_X = 0.065f
+        const val PT_FILTER_FROM_BOTTOM = 0.072f
+        const val PT_START_X = 0.783f
+        const val PT_START_FROM_BOTTOM = 0.085f
+        const val PT_CLOSE_X = 0.494f
+        const val PT_CLOSE_FROM_BOTTOM = 0.078f
+        const val PT_FILT_RARITY1_FROM_BOTTOM = 1.2921f
+        const val PT_FILT_RARITY2_FROM_BOTTOM = 1.1623f
+        const val PT_FILT_ELEMENT_FROM_BOTTOM = 0.9822f
+        const val PT_FILT_ROLE_FROM_BOTTOM = 0.8021f
+        const val PT_FILT_ALL_X = 0.4942f
+        const val PT_FILT_ALL_FROM_BOTTOM = 0.3832f
+        const val PT_FILT_RX1 = 0.2073f
+        const val PT_FILT_RX2 = 0.3288f
+        const val PT_FILT_RX3 = 0.4482f
+        const val PT_FILT_RX4 = 0.5675f
+        const val PT_FILT_X1 = 0.2115f
+        const val PT_FILT_X2 = 0.3330f
+        const val PT_FILT_X3 = 0.4524f
+        const val PT_FILT_X4 = 0.5717f
+        const val PT_FILT_X5 = 0.6932f
+        const val PT_FILTER_DISMISS_X = 0.05f
+        const val PT_FILTER_DISMISS_Y_FROM_TOP = 0.25f
+        const val PT_GRID_COL1_X = 0.1377f
+        const val PT_GRID_COL_STEP = 0.1814f
+        const val PT_GRID_ROW1_Y_FROM_TOP = 0.9712f
+        const val PT_GRID_ROW_STEP = 0.2204f
+
+        // -----------------------------------------------------------------
+        // 아레나 자동 도전 (v5) 탭 좌표 — 화면 폭 W 기준 비율, 아래쪽 도전 막대는 y = H - k*W
+        // (영상 프레임 420x902 실측)
+        //  * 도전하기 (주황): 중심 (0.475W, k=0.457W)
+        //  * 다음 상대 / 새로고침 (초록): 중심 (0.845W, k=0.457W)
+        //  * 크리스탈 사용 확인 팝업의 확인 (주황): 중심 (0.6905W, k=0.213W)
+        //  * WIN/LOSE 결과 화면 "다음 상대 도전" (주황): 중심 (0.495W, k=0.286W)
+        // -----------------------------------------------------------------
+        const val ARENA_CHALLENGE_X = 0.475f
+        const val ARENA_CHALLENGE_FROM_BOTTOM = 0.457f
+        const val ARENA_REFRESH_X = 0.845f
+        const val ARENA_REFRESH_FROM_BOTTOM = 0.457f
+        const val ARENA_CONFIRM_X = 0.6905f
+        const val ARENA_CONFIRM_FROM_BOTTOM = 0.213f
+        const val ARENA_RESULT_NEXT_X = 0.495f
+        const val ARENA_RESULT_NEXT_FROM_BOTTOM = 0.286f
+
         // 탭 한 번 누르는 시간과 단계 사이 대기(ms)
         const val TAP_HOLD_MS = 60L
         const val PRESET_STEP1_DELAY_MS = 650L       // ① 쿠키 탭 → 쿠키 화면이 뜰 때까지
@@ -262,6 +323,72 @@ class AutoMoveAccessibilityService : AccessibilityService() {
 
         /** 전투 결과 화면 넘기기: 화면 가운데 (x=0.50W, y=0.50H) */
         fun advancePoint(w: Float, h: Float): Point = Point((ADVANCE_X * w).toInt(), (ADVANCE_Y * h).toInt())
+
+        // ---- 아르바이트 자동화 (v5) 좌표 헬퍼 ----
+
+        fun ptPickCookiePoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(PT_PICK_COOKIE_X, PT_PICK_COOKIE_FROM_BOTTOM, w, h)
+
+        fun ptFilterPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(PT_FILTER_X, PT_FILTER_FROM_BOTTOM, w, h)
+
+        fun ptStartPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(PT_START_X, PT_START_FROM_BOTTOM, w, h)
+
+        fun ptClosePoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(PT_CLOSE_X, PT_CLOSE_FROM_BOTTOM, w, h)
+
+        /** 골라보기 필터 팝업의 항목 버튼(id) 중심. 모르는 id 면 null. */
+        fun ptFilterPoint(id: String, w: Float, h: Float): Point? = when (id) {
+            "TSSR" -> crumbsBottomPoint(PT_FILT_RX1, PT_FILT_RARITY1_FROM_BOTTOM, w, h)
+            "SP" -> crumbsBottomPoint(PT_FILT_RX2, PT_FILT_RARITY1_FROM_BOTTOM, w, h)
+            "SSR" -> crumbsBottomPoint(PT_FILT_RX3, PT_FILT_RARITY1_FROM_BOTTOM, w, h)
+            "SR" -> crumbsBottomPoint(PT_FILT_RX4, PT_FILT_RARITY1_FROM_BOTTOM, w, h)
+            "R" -> crumbsBottomPoint(PT_FILT_RX1, PT_FILT_RARITY2_FROM_BOTTOM, w, h)
+            "U" -> crumbsBottomPoint(PT_FILT_RX2, PT_FILT_RARITY2_FROM_BOTTOM, w, h)
+            "C" -> crumbsBottomPoint(PT_FILT_RX3, PT_FILT_RARITY2_FROM_BOTTOM, w, h)
+            "FIRE" -> crumbsBottomPoint(PT_FILT_X1, PT_FILT_ELEMENT_FROM_BOTTOM, w, h)
+            "WATER" -> crumbsBottomPoint(PT_FILT_X2, PT_FILT_ELEMENT_FROM_BOTTOM, w, h)
+            "GRASS" -> crumbsBottomPoint(PT_FILT_X3, PT_FILT_ELEMENT_FROM_BOTTOM, w, h)
+            "LIGHT" -> crumbsBottomPoint(PT_FILT_X4, PT_FILT_ELEMENT_FROM_BOTTOM, w, h)
+            "DARK" -> crumbsBottomPoint(PT_FILT_X5, PT_FILT_ELEMENT_FROM_BOTTOM, w, h)
+            "DEFENSE" -> crumbsBottomPoint(PT_FILT_X1, PT_FILT_ROLE_FROM_BOTTOM, w, h)
+            "MELEE" -> crumbsBottomPoint(PT_FILT_X2, PT_FILT_ROLE_FROM_BOTTOM, w, h)
+            "RANGED" -> crumbsBottomPoint(PT_FILT_X3, PT_FILT_ROLE_FROM_BOTTOM, w, h)
+            "SUPPORT" -> crumbsBottomPoint(PT_FILT_X4, PT_FILT_ROLE_FROM_BOTTOM, w, h)
+            else -> null
+        }
+
+        /** "모두 선택" 버튼 */
+        fun ptFilterAllPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(PT_FILT_ALL_X, PT_FILT_ALL_FROM_BOTTOM, w, h)
+
+        /** 필터 팝업 바깥(위쪽 어두운 영역) 탭 — 닫기용 */
+        fun ptFilterDismissPoint(w: Float, h: Float): Point =
+            Point((PT_FILTER_DISMISS_X * w).toInt(), (PT_FILTER_DISMISS_Y_FROM_TOP * w).toInt())
+
+        /** 쿠키 그리드 (col 0..4, row 0..4) 타일 중심. 위에서부터 W 비율. */
+        fun ptTilePoint(col: Int, row: Int, w: Float, h: Float): Point {
+            val c = col.coerceIn(0, 4)
+            val r = row.coerceIn(0, 4)
+            val x = (PT_GRID_COL1_X + c * PT_GRID_COL_STEP) * w
+            val y = (PT_GRID_ROW1_Y_FROM_TOP + r * PT_GRID_ROW_STEP) * w
+            return Point(x.toInt(), y.toInt())
+        }
+
+        // ---- 아레나 자동 도전 (v5) 좌표 헬퍼 ----
+
+        fun arenaChallengePoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(ARENA_CHALLENGE_X, ARENA_CHALLENGE_FROM_BOTTOM, w, h)
+
+        fun arenaRefreshPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(ARENA_REFRESH_X, ARENA_REFRESH_FROM_BOTTOM, w, h)
+
+        fun arenaConfirmPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(ARENA_CONFIRM_X, ARENA_CONFIRM_FROM_BOTTOM, w, h)
+
+        fun arenaResultNextPoint(w: Float, h: Float): Point =
+            crumbsBottomPoint(ARENA_RESULT_NEXT_X, ARENA_RESULT_NEXT_FROM_BOTTOM, w, h)
 
         /**
          * k번째(1..7) 프리셋 줄의 화면 픽셀 좌표.
