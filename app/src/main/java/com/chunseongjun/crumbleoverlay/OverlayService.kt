@@ -74,6 +74,19 @@ class OverlayService : Service() {
         // 보스 화면 판정 박스 (첨부 스크린샷 955x2048 에서 측정, 화면 폭 W 기준 비율)
         //   보스 배지(빨간 악마 아이콘): x 20.5%..28.0%  y 32.7%..40.0% of W
         //   보스 HP 바(분홍색 채움):     x 28.3%..80.0%  y 37.2%..39.6% of W
+        //
+        // 보스 이름 OCR 박스 (첨부 스크린샷 955x2048, 1000325507 에서 측정, 화면 폭 W 기준 비율)
+        //   "초코크림 늑대 망치공주" — 흰 글자 + 검은 외곽선 픽셀 bbox x 270..467, y 326..352
+        //   박스 픽셀: (264, 318)-(486, 355)
+        //     왼쪽: 빨간 악마 배지 오른쪽 끝(약 x=267) / 오른쪽: '자동 소환 예약' 패널 왼쪽(약 x=508)
+        //     위: 보스 이름 줄 위 여백 / 아래: HP 바 검은 테두리(352~355) 바로 위
+        //   보스 화면 상단 HUD 라서 CP 밴드처럼 "위에서부터 W 비율"로 잡는다.
+        private const val BOSS_NAME_X0 = 0.276
+        private const val BOSS_NAME_Y0 = 0.333
+        private const val BOSS_NAME_X1 = 0.509
+        private const val BOSS_NAME_Y1 = 0.372
+        // 프리셋 전환 시퀀스가 X 닫기까지 끝난 뒤, 오른쪽으로 밀기 전에 잠깐 기다리는 시간
+        private const val PRESET_AFTER_CLOSE_MOVE_DELAY_MS = 300L
         private const val BOSS_ICON_X0 = 0.205
         private const val BOSS_ICON_Y0 = 0.327
         private const val BOSS_ICON_X1 = 0.280
@@ -147,6 +160,8 @@ class OverlayService : Service() {
             refreshOverlay()
         } else if (key == Prefs.KEY_BOSS_AUTO || key == Prefs.KEY_BOSS_MOVE_MS) {
             refreshOverlay()
+        } else if (key == Prefs.KEY_BOSS_PRESET_AUTO || key == Prefs.KEY_LAST_BOSS_NAME) {
+            refreshOverlay()
         }
     }
 
@@ -198,6 +213,12 @@ class OverlayService : Service() {
 
         override fun onBossMoveTest() {
             AutoMoveAccessibilityService.swipeRight(Prefs.bossMoveMs(prefs))
+        }
+
+        override fun onBossPresetToggle() {
+            val next = !Prefs.isBossPresetAutoEnabled(prefs)
+            prefs.edit().putBoolean(Prefs.KEY_BOSS_PRESET_AUTO, next).apply()
+            refreshOverlay()
         }
     }
 
@@ -542,6 +563,7 @@ class OverlayService : Service() {
         var bossNow = false
         var cpBitmap: Bitmap? = null
         var stageBitmap: Bitmap? = null
+        var bossNameBitmap: Bitmap? = null
         try {
             val w = image.width
             // 1) 색 비율만으로 보스 화면인지 먼저 판정한다 (OCR 없이 빠름).
@@ -563,6 +585,10 @@ class OverlayService : Service() {
             val stbX1 = (STB_X1 * w).toInt()
             val stbY0 = (STB_Y0 * w).toInt()
             val stbY1 = (STB_Y1 * w).toInt()
+            val bnX0 = (BOSS_NAME_X0 * w).toInt()
+            val bnX1 = (BOSS_NAME_X1 * w).toInt()
+            val bnY0 = (BOSS_NAME_Y0 * w).toInt()
+            val bnY1 = (BOSS_NAME_Y1 * w).toInt()
 
             val cpCrop = cropBand(image, cpX0, cpY0, cpX1, cpY1)
             // 2) 보스 화면이면 보스 전용 단계 밴드(HP 바 바로 아래), 아니면 일반 단계 밴드.
@@ -571,8 +597,11 @@ class OverlayService : Service() {
             } else {
                 cropBand(image, stX0, stY0, stX1, stY1)
             }
+            // 3) 보스 화면이면 보스 이름 박스도 잘라 둔다 (OCR 은 상승 에지에서 한 번만).
+            val bnCrop = if (bossNow) cropBand(image, bnX0, bnY0, bnX1, bnY1) else null
             if (cpCrop != null) cpBitmap = upscale2x(cpCrop)
             if (stCrop != null) stageBitmap = upscale2x(stCrop)
+            if (bnCrop != null) bossNameBitmap = upscale2x(bnCrop)
         } catch (t: Throwable) {
             Log.w(TAG, "crop failed", t)
         } finally {
@@ -585,9 +614,10 @@ class OverlayService : Service() {
         val cpToRead = cpBitmap
         val stageToRead = stageBitmap
         val bossFrame = bossNow
+        val bossNameToRead = bossNameBitmap
         if (cpToRead == null && stageToRead == null && !bossFrame) return
         mainHandler.post {
-            onBossFrame(bossFrame)
+            onBossFrame(bossFrame, bossNameToRead)
             dispatchRecognition(cpToRead, stageToRead)
         }
     }
@@ -683,18 +713,24 @@ class OverlayService : Service() {
 
     /**
      * 메인 스레드에서만 호출된다.
-     * 보스 화면이 2프레임 연속으로 잡히면 "살아 있음"으로 바꾸고(상승 에지) 자동 이동을 한 번 실행한다.
+     * 보스 화면이 2프레임 연속으로 잡히면 "살아 있음"으로 바꾸고(상승 에지) 보스 동작을 한 번 실행한다.
      * 보스가 2프레임 연속으로 사라져야 다시 재무장하므로, 보스가 살아 있는 동안에는 반복하지 않는다.
-     * 자동 이동은 마지막 실행으로부터 12초가 지났을 때만 다시 실행한다.
+     * 보스 동작은 마지막 실행으로부터 12초가 지났을 때만 다시 실행한다.
+     *
+     * bossNameBitmap 은 이 프레임에서 잘라 둔 보스 이름 박스 — 상승 에지일 때만 OCR 하고, 아니면 바로 버린다.
      */
-    private fun onBossFrame(detected: Boolean) {
-        if (!running) return
+    private fun onBossFrame(detected: Boolean, bossNameBitmap: Bitmap? = null) {
+        if (!running) {
+            bossNameBitmap?.recycle()
+            return
+        }
+        var rising = false
         if (detected) {
             noBossStreak = 0
             bossStreak++
             if (!bossVisible && bossStreak >= BOSS_CONFIRM_FRAMES) {
                 bossVisible = true
-                maybeAutoMoveOnBoss()
+                rising = true
             }
         } else {
             bossStreak = 0
@@ -703,26 +739,97 @@ class OverlayService : Service() {
                 bossVisible = false
             }
         }
+        if (rising) {
+            // 비트맵의 소유권이 onBossConfirmed 로 넘어간다 (OCR 후 recycle).
+            onBossConfirmed(bossNameBitmap)
+        } else {
+            bossNameBitmap?.recycle()
+        }
         // 상태(보스 감지·접근성 연결)가 바뀌었을 수 있으니 매 프레임 모델을 맞춘다.
         // OverlayView.render 는 모델이 같으면 바로 돌아간다.
         refreshOverlay()
     }
 
-    private fun maybeAutoMoveOnBoss() {
-        if (!Prefs.isBossAutoMoveEnabled(prefs)) return
-        if (!AutoMoveAccessibilityService.isRunning()) {
-            Log.i(TAG, "boss auto move skipped: accessibility service not connected")
-            return
-        }
+    /**
+     * 보스가 새로 나타났을 때(상승 에지) 한 번만 실행한다.
+     *  1) 보스 이름 박스를 ML Kit 한국어 OCR → 다듬어서 Prefs.KEY_LAST_BOSS_NAME 에 저장 (비어 있지 않을 때만)
+     *  2) '보스별 프리셋 자동 전환'이 켜져 있고 규칙에 맞는 프리셋이 있으면 → 쿠키→프리셋→N→X 시퀀스
+     *  3) '보스 등장 시 오른쪽 이동'이 켜져 있으면 → swipeRight
+     *     (프리셋 전환을 먼저 했으면 그 시퀀스가 끝나고 300ms 뒤에 민다)
+     */
+    private fun onBossConfirmed(bossNameBitmap: Bitmap?) {
         val now = System.currentTimeMillis()
         if (lastBossMoveAt > 0L && now - lastBossMoveAt < BOSS_MOVE_COOLDOWN_MS) {
-            Log.i(TAG, "boss auto move skipped: cooldown")
+            Log.i(TAG, "boss action skipped: cooldown")
+            bossNameBitmap?.recycle()
             return
         }
+        val rec = recognizer
+        if (rec == null || bossNameBitmap == null) {
+            bossNameBitmap?.recycle()
+            runBossActions("", now)
+            return
+        }
+        try {
+            rec.process(InputImage.fromBitmap(bossNameBitmap, 0))
+                .addOnSuccessListener { result ->
+                    if (running) runBossActions(Prefs.cleanBossName(result.text), System.currentTimeMillis())
+                }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "boss name ocr failed", e)
+                    if (running) runBossActions("", System.currentTimeMillis())
+                }
+                .addOnCompleteListener { bossNameBitmap.recycle() }
+        } catch (t: Throwable) {
+            Log.w(TAG, "boss name ocr start failed", t)
+            bossNameBitmap.recycle()
+        }
+    }
+
+    /** 보스 이름 OCR 결과로 무엇을 할지 정한다 (프리셋 전환 / 오른쪽 이동 / 둘 다 / 아무것도 안 함). */
+    private fun runBossActions(bossName: String, now: Long) {
+        if (!running) return
+        if (bossName.isNotEmpty()) {
+            if (bossName != Prefs.lastBossName(prefs)) Prefs.setLastBossName(prefs, bossName)
+            Log.i(TAG, "boss name: " + bossName)
+        }
+        val wantPreset = Prefs.isBossPresetAutoEnabled(prefs)
+        val doMove = Prefs.isBossAutoMoveEnabled(prefs)
+        if (!wantPreset && !doMove) return
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            Log.i(TAG, "boss action skipped: accessibility service not connected")
+            return
+        }
+        val targetPreset = if (wantPreset) Prefs.findPresetForBoss(prefs, bossName) else null
         val ms = Prefs.bossMoveMs(prefs)
-        if (AutoMoveAccessibilityService.swipeRight(ms)) {
-            lastBossMoveAt = now
-            Log.i(TAG, "boss auto move: swipeRight " + ms + "ms")
+        when {
+            targetPreset != null && doMove -> {
+                val started = AutoMoveAccessibilityService.switchPresetSequence(targetPreset) {
+                    mainHandler.postDelayed({
+                        if (running) {
+                            AutoMoveAccessibilityService.swipeRight(ms)
+                            Log.i(TAG, "boss auto move after preset " + targetPreset + ": swipeRight " + ms + "ms")
+                        }
+                    }, PRESET_AFTER_CLOSE_MOVE_DELAY_MS)
+                }
+                if (started) {
+                    lastBossMoveAt = now
+                    Log.i(TAG, "boss preset " + targetPreset + " + swipeRight " + ms + "ms")
+                }
+            }
+            targetPreset != null -> {
+                val started = AutoMoveAccessibilityService.switchPresetSequence(targetPreset)
+                if (started) {
+                    lastBossMoveAt = now
+                    Log.i(TAG, "boss preset switch: " + targetPreset)
+                }
+            }
+            doMove -> {
+                if (AutoMoveAccessibilityService.swipeRight(ms)) {
+                    lastBossMoveAt = now
+                    Log.i(TAG, "boss auto move: swipeRight " + ms + "ms")
+                }
+            }
         }
     }
 
@@ -914,7 +1021,9 @@ class OverlayService : Service() {
             bossAuto = Prefs.isBossAutoMoveEnabled(prefs),
             bossMoveMs = Prefs.bossMoveMs(prefs),
             bossVisible = bossVisible,
-            accessibilityReady = AutoMoveAccessibilityService.isRunning()
+            accessibilityReady = AutoMoveAccessibilityService.isRunning(),
+            presetAuto = Prefs.isBossPresetAutoEnabled(prefs),
+            lastBossName = Prefs.lastBossName(prefs)
         )
         view.render(model)
     }

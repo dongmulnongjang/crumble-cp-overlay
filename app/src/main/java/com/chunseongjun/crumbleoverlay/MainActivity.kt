@@ -11,11 +11,16 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CompoundButton
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.RadioGroup
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,6 +49,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvAccessibility: TextView
     private lateinit var switchBossAuto: SwitchCompat
     private lateinit var tvBossMs: TextView
+
+    // 보스별 프리셋 자동 전환 카드
+    private lateinit var switchBossPresetAuto: SwitchCompat
+    private lateinit var tvLastBossName: TextView
+    private lateinit var etBossKeyword: EditText
+    private lateinit var spBossPreset: Spinner
+    private lateinit var btnUseLastBoss: Button
+    private lateinit var btnAddBossRule: Button
+    private lateinit var llBossRules: LinearLayout
+    private lateinit var tvBossRulesEmpty: TextView
+    private lateinit var spPresetTest: Spinner
+    private lateinit var btnPresetTest: Button
+    private var lastRulesSignature: String = ""
 
     private val captureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -82,7 +100,20 @@ class MainActivity : AppCompatActivity() {
         if (checked && !AutoMoveAccessibilityService.isEnabledInSettings(this)) {
             Toast.makeText(
                 this,
-                "접근성 서비스에서 '크럼블 보스 자동 이동'을 켜 주세요. 설정 화면으로 이동합니다.",
+                "접근성 서비스에서 '동물농장 편해져라 얍'을 켜 주세요. 설정 화면으로 이동합니다.",
+                Toast.LENGTH_LONG
+            ).show()
+            openAccessibilitySettings()
+        }
+        updateUi()
+    }
+
+    private val bossPresetSwitchListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        prefs.edit().putBoolean(Prefs.KEY_BOSS_PRESET_AUTO, checked).apply()
+        if (checked && !AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+            Toast.makeText(
+                this,
+                "접근성 서비스에서 '동물농장 편해져라 얍'을 켜 주세요. 설정 화면으로 이동합니다.",
                 Toast.LENGTH_LONG
             ).show()
             openAccessibilitySettings()
@@ -91,7 +122,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        updateUi()
+        runOnUiThread { updateUi() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,6 +145,17 @@ class MainActivity : AppCompatActivity() {
         switchBossAuto = findViewById(R.id.switchBossAuto)
         tvBossMs = findViewById(R.id.tvBossMs)
 
+        switchBossPresetAuto = findViewById(R.id.switchBossPresetAuto)
+        tvLastBossName = findViewById(R.id.tvLastBossName)
+        etBossKeyword = findViewById(R.id.etBossKeyword)
+        spBossPreset = findViewById(R.id.spBossPreset)
+        btnUseLastBoss = findViewById(R.id.btnUseLastBoss)
+        btnAddBossRule = findViewById(R.id.btnAddBossRule)
+        llBossRules = findViewById(R.id.llBossRules)
+        tvBossRulesEmpty = findViewById(R.id.tvBossRulesEmpty)
+        spPresetTest = findViewById(R.id.spPresetTest)
+        btnPresetTest = findViewById(R.id.btnPresetTest)
+
         findViewById<Button>(R.id.btnPermission).setOnClickListener { openOverlaySettings() }
         findViewById<Button>(R.id.btnStart).setOnClickListener { onStartClicked() }
         findViewById<Button>(R.id.btnStop).setOnClickListener { stopOverlay() }
@@ -135,6 +177,14 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnBossTest).setOnClickListener { runBossMoveTest() }
         switchBossAuto.setOnCheckedChangeListener(bossSwitchListener)
 
+        // 프리셋 선택 스피너: "프리셋 1" ~ "프리셋 7"
+        spBossPreset.adapter = buildPresetAdapter()
+        spPresetTest.adapter = buildPresetAdapter()
+        switchBossPresetAuto.setOnCheckedChangeListener(bossPresetSwitchListener)
+        btnAddBossRule.setOnClickListener { onAddBossRuleClicked() }
+        btnUseLastBoss.setOnClickListener { onUseLastBossClicked() }
+        btnPresetTest.setOnClickListener { runPresetTest() }
+
         rgMode.setOnCheckedChangeListener(modeListener)
     }
 
@@ -148,6 +198,16 @@ class MainActivity : AppCompatActivity() {
         prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
         super.onStop()
     }
+
+    private fun buildPresetAdapter(): ArrayAdapter<String> {
+        val labels = ArrayList<String>()
+        for (k in Prefs.PRESET_MIN..Prefs.PRESET_MAX) labels.add("프리셋 $k")
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        return adapter
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun openOverlaySettings() {
         try {
@@ -178,7 +238,7 @@ class MainActivity : AppCompatActivity() {
             } catch (t2: Throwable) {
                 Toast.makeText(
                     this,
-                    "설정 > 접근성 > 설치된 서비스에서 '크럼블 보스 자동 이동'을 켜 주세요.",
+                    "설정 > 접근성 > 설치된 서비스에서 '동물농장 편해져라 얍'을 켜 주세요.",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -210,6 +270,111 @@ class MainActivity : AppCompatActivity() {
             else "테스트 이동을 실행하지 못했어요. 접근성 서비스를 껐다 켜 보세요.",
             Toast.LENGTH_SHORT
         ).show()
+    }
+
+    // ---------------------------------------------------------------------
+    // 보스별 프리셋 자동 전환
+    // ---------------------------------------------------------------------
+
+    private fun onUseLastBossClicked() {
+        val last = Prefs.lastBossName(prefs)
+        if (last.isEmpty()) {
+            Toast.makeText(
+                this,
+                "아직 감지된 보스 이름이 없어요. 게임에서 보스가 나오면 이름을 자동으로 읽어요.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        etBossKeyword.setText(last)
+        etBossKeyword.setSelection(etBossKeyword.text.length)
+        Toast.makeText(this, "방금 감지된 보스 이름을 넣었어요: $last", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun onAddBossRuleClicked() {
+        val keyword = Prefs.cleanBossName(etBossKeyword.text.toString())
+        if (keyword.isEmpty()) {
+            Toast.makeText(this, "보스 이름 일부를 먼저 적어 주세요. (예: 늑대)", Toast.LENGTH_LONG).show()
+            return
+        }
+        val preset = spBossPreset.selectedItemPosition + Prefs.PRESET_MIN
+        val rules = Prefs.getBossRules(prefs).toMutableList()
+        val key = Prefs.normalizeBossKey(keyword)
+        val existing = rules.indexOfFirst { Prefs.normalizeBossKey(it.keyword) == key }
+        if (existing >= 0) {
+            rules[existing] = BossRule(rules[existing].keyword, preset)
+        } else {
+            rules.add(BossRule(keyword, preset))
+        }
+        Prefs.saveBossRules(prefs, rules)
+        etBossKeyword.setText("")
+        Toast.makeText(this, "규칙 저장: '$keyword' → 프리셋 $preset", Toast.LENGTH_SHORT).show()
+        updateUi()
+    }
+
+    private fun removeBossRule(index: Int) {
+        val rules = Prefs.getBossRules(prefs).toMutableList()
+        if (index !in rules.indices) return
+        val removed = rules.removeAt(index)
+        Prefs.saveBossRules(prefs, rules)
+        Toast.makeText(this, "규칙 삭제: '${removed.keyword}'", Toast.LENGTH_SHORT).show()
+        updateUi()
+    }
+
+    private fun runPresetTest() {
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            Toast.makeText(
+                this,
+                "먼저 '접근성 서비스 허용'으로 서비스를 켜 주세요.",
+                Toast.LENGTH_LONG
+            ).show()
+            if (!AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+                openAccessibilitySettings()
+            }
+            return
+        }
+        val preset = spPresetTest.selectedItemPosition + Prefs.PRESET_MIN
+        val started = AutoMoveAccessibilityService.switchPresetSequence(preset)
+        Toast.makeText(
+            this,
+            if (started) "프리셋 $preset 전환 테스트: 쿠키 → 프리셋 → 프리셋 $preset → 닫기 (약 2초)"
+            else "이미 프리셋 전환이 실행 중이에요.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    private fun rebuildBossRulesView(rules: List<BossRule>) {
+        llBossRules.removeAllViews()
+        tvBossRulesEmpty.visibility = if (rules.isEmpty()) View.VISIBLE else View.GONE
+        for ((i, r) in rules.withIndex()) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+
+            val tv = TextView(this)
+            tv.text = "${r.keyword}  →  프리셋 ${r.preset}"
+            tv.setTextColor(0xFFF8FAFC.toInt())
+            tv.textSize = 14f
+            tv.setPadding(0, dp(4), 0, dp(4))
+            row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+            val del = Button(this)
+            del.text = "삭제"
+            del.textSize = 13f
+            del.insetLeft = 0
+            del.insetRight = 0
+            del.setPadding(0, 0, 0, 0)
+            del.setOnClickListener { removeBossRule(i) }
+            row.addView(del, LinearLayout.LayoutParams(dp(68), dp(44)))
+
+            llBossRules.addView(
+                row,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
     }
 
     private fun onStartClicked() {
@@ -425,5 +590,24 @@ class MainActivity : AppCompatActivity() {
         switchBossAuto.isChecked = Prefs.isBossAutoMoveEnabled(prefs)
         switchBossAuto.setOnCheckedChangeListener(bossSwitchListener)
         tvBossMs.text = "이동 시간: " + Prefs.formatBossMoveSeconds(Prefs.bossMoveMs(prefs))
+
+        // ---- 보스별 프리셋 자동 전환 카드 ----
+        switchBossPresetAuto.setOnCheckedChangeListener(null)
+        switchBossPresetAuto.isChecked = Prefs.isBossPresetAutoEnabled(prefs)
+        switchBossPresetAuto.setOnCheckedChangeListener(bossPresetSwitchListener)
+
+        val lastBoss = Prefs.lastBossName(prefs)
+        tvLastBossName.text = if (lastBoss.isEmpty()) {
+            getString(R.string.boss_preset_last_none)
+        } else {
+            "최근 감지 보스: $lastBoss"
+        }
+
+        val rules = Prefs.getBossRules(prefs)
+        val signature = rules.joinToString("|") { it.keyword + "=" + it.preset }
+        if (signature != lastRulesSignature) {
+            lastRulesSignature = signature
+            rebuildBossRulesView(rules)
+        }
     }
 }

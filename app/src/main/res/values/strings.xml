@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">크럼블 투력컷 오버레이</string>
+    <string name="app_name">동물농장 편해져라 얍</string>
 
     <!-- 알림 -->
-    <string name="notif_channel">투력컷 오버레이 상태</string>
+    <string name="notif_channel">동물농장 편해져라 얍 상태</string>
     <string name="notif_channel_desc">화면 인식 중임을 알려주는 알림</string>
-    <string name="notif_title">크럼블 투력컷 오버레이 실행 중</string>
+    <string name="notif_title">동물농장 편해져라 얍 실행 중</string>
     <string name="notif_text">화면을 읽어 투력컷을 계산하고 있어요</string>
     <string name="notif_stop">중지</string>
 
     <!-- 메인 화면 -->
-    <string name="screen_title">크럼블 투력컷 오버레이</string>
+    <string name="screen_title">동물농장 편해져라 얍</string>
     <string name="screen_subtitle">게임 화면 위에 떠서, 내 투력이 지금 단계 컷 대비 몇 %인지와 피해 %를 알려줘요.</string>
     <string name="perm_checking">다른 앱 위에 표시: 확인 중…</string>
     <string name="btn_permission">1단계: 다른 앱 위에 표시 허용</string>
@@ -19,13 +19,24 @@
     <string name="status_no_overlay_permission">다른 앱 위에 표시 권한이 없어서 멈췄어요. 1단계를 먼저 허용해 주세요.</string>
 
     <!-- 보스 밀착 이동 (접근성 서비스) -->
-    <string name="accessibility_service_label">크럼블 보스 자동 이동</string>
-    <string name="accessibility_service_desc">보스가 화면에 나타나면 화면 가운데에서 오른쪽으로 손가락을 미는 동작을 대신 실행합니다. 화면 내용을 읽거나 밖으로 보내지 않아요.</string>
+    <string name="accessibility_service_label">동물농장 편해져라 얍</string>
+    <string name="accessibility_service_desc">보스가 화면에 나타나면 화면 가운데에서 오른쪽으로 손가락을 미는 동작과, 보스별로 정한 프리셋 전환 탭(쿠키 → 프리셋 → 프리셋 번호 → 닫기)을 대신 실행합니다. 화면 내용을 읽거나 밖으로 보내지 않아요.</string>
     <string name="boss_card_title">보스 밀착 이동 (선택 · 기본 꺼짐)</string>
     <string name="boss_card_warning">※ 자동 터치 기능이라 게임 운영정책상 주의해서 사용하세요.</string>
     <string name="accessibility_checking">접근성 서비스: 확인 중…</string>
     <string name="btn_accessibility">접근성 서비스 허용</string>
     <string name="boss_auto_switch">보스 등장 시 오른쪽 이동</string>
     <string name="btn_boss_test">테스트 이동</string>
-    <string name="boss_card_help">접근성 서비스에서 \"크럼블 보스 자동 이동\"을 켜야 동작해요. 켜 두면 보스 화면을 1.5초마다 살펴, 2번 연속 감지되면 화면 가운데에서 오른쪽으로 설정한 시간만큼 한 번 밀어요. 보스가 사라진 뒤 다시 나타날 때 또 밀어요. (최소 간격 12초)</string>
+    <string name="boss_card_help">접근성 서비스에서 \"동물농장 편해져라 얍\"을 켜야 동작해요. 켜 두면 보스 화면을 1.5초마다 살펴, 2번 연속 감지되면 화면 가운데에서 오른쪽으로 설정한 시간만큼 한 번 밀어요. 보스가 사라진 뒤 다시 나타날 때 또 밀어요. (최소 간격 12초)</string>
+
+    <!-- 보스별 프리셋 자동 전환 -->
+    <string name="boss_preset_card_title">보스별 프리셋 자동 전환 (선택 · 기본 꺼짐)</string>
+    <string name="boss_preset_switch">보스 등장 시 프리셋 자동 전환</string>
+    <string name="boss_preset_last_none">최근 감지 보스: 없음</string>
+    <string name="boss_rule_keyword_hint">보스 이름 일부 (예: 늑대)</string>
+    <string name="btn_boss_rule_add">규칙 추가</string>
+    <string name="btn_use_last_boss">방금 보스 넣기</string>
+    <string name="boss_rules_empty">저장된 규칙이 아직 없어요. 보스 이름 일부와 프리셋을 골라 \'규칙 추가\'를 눌러요.</string>
+    <string name="btn_preset_test">프리셋 전환 테스트</string>
+    <string name="boss_preset_card_help">보스 이름을 읽어 규칙에 맞는 프리셋이 있으면, 보스가 나타났을 때 ① 왼쪽 아래 \'쿠키\' 탭 → ② \'프리셋 ▾\' 버튼 → ③ \'프리셋 N\' → ④ 아래 가운데 주황 X 닫기 를 차례대로 눌러요. (약 2초, 12초에 한 번) \'접근성 서비스 허용\'이 켜져 있어야 동작해요.</string>
 </resources>

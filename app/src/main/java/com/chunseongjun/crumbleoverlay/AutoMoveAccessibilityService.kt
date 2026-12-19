@@ -9,16 +9,20 @@ import android.content.Intent
 import android.graphics.Path
 import android.graphics.Point
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 접근성 서비스 — 사용자가 폰 설정의 "접근성 > 설치된 서비스"에서 허용했을 때만 동작한다.
  *
- * 하는 일은 하나뿐이다:
- *   보스가 나타났을 때 "화면 가운데 -> 오른쪽"으로 손가락을 durationMs 동안 미는 제스처 한 번.
+ * 하는 일은 두 가지뿐이다:
+ *   1) 보스가 나타났을 때 "화면 가운데 -> 오른쪽"으로 손가락을 durationMs 동안 미는 제스처 한 번.
+ *   2) 보스 이름에 맞는 프리셋이 있으면 쿠키 탭 -> 프리셋 드롭다운 -> 프리셋 N -> X 닫기 순서로 탭 4번.
  * 화면 내용을 읽거나 밖으로 보내지 않는다. (화면 읽기는 MediaProjection + ML Kit 쪽에서 따로 한다.)
  */
 class AutoMoveAccessibilityService : AccessibilityService() {
@@ -31,11 +35,45 @@ class AutoMoveAccessibilityService : AccessibilityService() {
         const val SWIPE_END_X = 0.88f
         const val SWIPE_Y = 0.45f
 
+        // -----------------------------------------------------------------
+        // 프리셋 자동 전환 시퀀스: 탭 4번 좌표 (첨부 스크린샷 955x2048 에서 실측)
+        //
+        // 화면 비율이 다른 폰(20:9, 19.5:9 등)에서도 같은 자리를 누르도록 좌표를 비율로 둔다.
+        //  * 위쪽 HUD(프리셋 버튼)는 화면 "위"에서부터 W(폭) 기준 비율.
+        //      → 게임 상단 UI 는 화면 폭에 맞춰 커지고 위에 붙어 있어서 W 비율이 화면 높이와 무관하게 맞는다.
+        //  * 아래에 붙은 것들(쿠키 탭 아이콘, 프리셋 드롭다운 목록, 주황 X 닫기)은 화면 "아래"에서부터 W 기준 비율.
+        //      → 폰이 세로로 길거나 짧아도 아래쪽 UI 는 화면 맨 아래에 붙어 있으므로
+        //        y = H - (비율 × W) 로 계산해야 H 가 달라져도 같은 버튼을 누른다.
+        //      → 드롭다운 목록은 가로 가운데(x=0.50W)에 뜨고 아래로부터 1줄씩 같은 간격(88.5px = 0.09267W)으로 쌓인다.
+        // -----------------------------------------------------------------
+        const val SW_COOKIE_X = 0.0728f              // ① 쿠키 탭 아이콘 중심 x: 69.5px = 0.0728W
+        const val SW_COOKIE_FROM_BOTTOM = 0.0874f    // ① 쿠키 탭 아이콘 중심: 화면 아래에서 83.5px = 0.0874W
+        const val SW_PRESET_BTN_X = 0.1623f          // ② '프리셋 1 ▾' 버튼 중심 x: 155px = 0.1623W
+        const val SW_PRESET_BTN_Y_FROM_TOP = 0.5927f // ② '프리셋 1 ▾' 버튼 중심 y: 위에서 566px = 0.5927W
+        const val SW_PRESET_ROW_CX = 0.50f           // ③ 프리셋 목록 팝업 가로 중심: 477.5px = 0.50W
+        const val SW_PRESET_ROW7_FROM_BOTTOM = 0.10314f // ③ '프리셋 7' 줄 중심: 화면 아래에서 98.5px = 0.10314W
+        const val SW_PRESET_ROW_STEP = 0.09267f      // ③ 줄 간격: 88.5px = 0.09267W (한 줄 위로 갈수록 +1칸)
+        const val SW_CLOSE_X = 0.496f                // ④ 주황 X 닫기 버튼 중심 x: 473px = 0.496W
+        const val SW_CLOSE_FROM_BOTTOM = 0.0712f     // ④ 주황 X 닫기 버튼 중심: 화면 아래에서 68px = 0.0712W
+
+        // 탭 한 번 누르는 시간과 단계 사이 대기(ms)
+        const val TAP_HOLD_MS = 60L
+        const val PRESET_STEP1_DELAY_MS = 650L       // ① 쿠키 탭 → 쿠키 화면이 뜰 때까지
+        const val PRESET_STEP2_DELAY_MS = 450L       // ② 프리셋 버튼 → 드롭다운이 뜰 때까지
+        const val PRESET_STEP3_DELAY_MS = 450L       // ③ 프리셋 N 선택 → 적용될 때까지
+        const val PRESET_STEP4_DELAY_MS = 400L       // ④ X 닫기 → 전투 화면으로 돌아갈 때까지
+
         @Volatile
         private var instance: AutoMoveAccessibilityService? = null
 
+        // 시퀀스가 겹치거나 연달아 실행되지 않도록 막는 깃발
+        private val isSequenceRunning = AtomicBoolean(false)
+
         /** 접근성 서비스가 켜져서 실제로 제스처를 실행할 수 있는 상태인가? */
         fun isRunning(): Boolean = instance != null
+
+        /** 프리셋 전환 시퀀스가 지금 실행 중인가? */
+        fun isSwitchSequenceRunning(): Boolean = isSequenceRunning.get()
 
         /** 폰 설정의 접근성 서비스 목록에 이 서비스가 허용돼 있는가? (연결 전일 수 있음) */
         fun isEnabledInSettings(context: Context): Boolean {
@@ -65,11 +103,56 @@ class AutoMoveAccessibilityService : AccessibilityService() {
             val svc = instance ?: return false
             return svc.performSwipeRight(durationMs)
         }
+
+        /**
+         * 화면의 (x, y) 픽셀 자리를 holdMs 동안 한 번 탭한다.
+         * onDone 은 탭 제스처가 끝났을 때 불린다. 실행하지 못하면 false.
+         */
+        fun tap(x: Float, y: Float, holdMs: Long = TAP_HOLD_MS, onDone: (() -> Unit)? = null): Boolean {
+            val svc = instance ?: return false
+            return svc.performTap(x, y, holdMs, onDone)
+        }
+
+        /**
+         * 보스 프리셋 자동 전환 시퀀스 (약 2초).
+         *   ① 쿠키 탭 → 650ms → ② '프리셋 ▾' 버튼 탭 → 450ms → ③ '프리셋 N' 줄 탭
+         *   → 450ms → ④ 주황 X 닫기 탭 → 400ms → afterClose()
+         * 이미 다른 시퀀스가 돌고 있거나 접근성 서비스가 꺼져 있으면 false.
+         */
+        fun switchPresetSequence(presetNumber: Int, afterClose: (() -> Unit)? = null): Boolean {
+            val svc = instance ?: return false
+            return svc.performSwitchPresetSequence(presetNumber, afterClose)
+        }
+
+        /**
+         * k번째(1..7) 프리셋 줄의 화면 픽셀 좌표.
+         * 목록은 화면 가운데(x=0.50W)에 뜨고, 맨 아래 '프리셋 7' 줄에서 위로 한 줄씩 0.09267W 간격으로 쌓인다.
+         */
+        fun presetRowPoint(k: Int, w: Float, h: Float): Point {
+            val idx = k.coerceIn(Prefs.PRESET_MIN, Prefs.PRESET_MAX)
+            val stepsUp = (Prefs.PRESET_MAX - idx).toFloat()
+            val x = SW_PRESET_ROW_CX * w
+            val y = h - (SW_PRESET_ROW7_FROM_BOTTOM + stepsUp * SW_PRESET_ROW_STEP) * w
+            return Point(x.toInt(), y.toInt())
+        }
+
+        /** 시퀀스 4단계 탭 좌표 (화면 픽셀). verify.py 가 같은 식으로 검증한다. */
+        fun presetSequencePoints(presetNumber: Int, w: Float, h: Float): List<Point> {
+            val idx = presetNumber.coerceIn(Prefs.PRESET_MIN, Prefs.PRESET_MAX)
+            val p1 = Point((SW_COOKIE_X * w).toInt(), (h - SW_COOKIE_FROM_BOTTOM * w).toInt())
+            val p2 = Point((SW_PRESET_BTN_X * w).toInt(), (SW_PRESET_BTN_Y_FROM_TOP * w).toInt())
+            val p3 = presetRowPoint(idx, w, h)
+            val p4 = Point((SW_CLOSE_X * w).toInt(), (h - SW_CLOSE_FROM_BOTTOM * w).toInt())
+            return listOf(p1, p2, p3, p4)
+        }
     }
+
+    private val seqHandler = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        isSequenceRunning.set(false)
         Log.i(TAG, "AutoMoveAccessibilityService connected")
     }
 
@@ -83,12 +166,16 @@ class AutoMoveAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         if (instance === this) instance = null
+        seqHandler.removeCallbacksAndMessages(null)
+        isSequenceRunning.set(false)
         Log.i(TAG, "AutoMoveAccessibilityService unbound")
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        seqHandler.removeCallbacksAndMessages(null)
+        isSequenceRunning.set(false)
         super.onDestroy()
     }
 
@@ -138,5 +225,110 @@ class AutoMoveAccessibilityService : AccessibilityService() {
             Log.w(TAG, "swipeRight dispatch returned false")
         }
         return ok
+    }
+
+    /** (x, y) 픽셀 자리를 holdMs 동안 누르는 탭 제스처 한 번. */
+    private fun performTap(x: Float, y: Float, holdMs: Long, onDone: (() -> Unit)?): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val size = screenSize()
+        val w = size.x.toFloat()
+        val h = size.y.toFloat()
+        if (w <= 0f || h <= 0f) return false
+
+        val tx = x.coerceIn(1f, w - 2f)
+        val ty = y.coerceIn(1f, h - 2f)
+        val path = Path().apply { moveTo(tx, ty) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, holdMs.coerceAtLeast(20L))
+        val gesture = GestureDescription.Builder()
+            .addStroke(stroke)
+            .build()
+        return try {
+            dispatchGesture(
+                gesture,
+                object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        onDone?.invoke()
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        onDone?.invoke()
+                    }
+                },
+                seqHandler
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "tap dispatch failed", t)
+            false
+        }
+    }
+
+    /** 탭 제스처 자체는 콜백 없이 던진다 (시퀀스는 postDelayed 로 다음 단계를 이어 간다). */
+    private fun tapRaw(x: Float, y: Float): Boolean = performTap(x, y, TAP_HOLD_MS, null)
+
+    private fun performSwitchPresetSequence(presetNumber: Int, afterClose: (() -> Unit)?): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        // 이미 시퀀스가 돌고 있으면 무시 — 겹쳐서 연타되지 않게 한다.
+        if (!isSequenceRunning.compareAndSet(false, true)) {
+            Log.i(TAG, "switchPreset skipped: sequence already running")
+            return false
+        }
+        val size = screenSize()
+        val w = size.x.toFloat()
+        val h = size.y.toFloat()
+        if (w <= 0f || h <= 0f) {
+            isSequenceRunning.set(false)
+            return false
+        }
+        val idx = presetNumber.coerceIn(Prefs.PRESET_MIN, Prefs.PRESET_MAX)
+        val pts = presetSequencePoints(idx, w, h)
+        val p1 = pts[0]
+        val p2 = pts[1]
+        val p3 = pts[2]
+        val p4 = pts[3]
+
+        // ① 쿠키 탭 아이콘
+        if (!tapRaw(p1.x.toFloat(), p1.y.toFloat())) {
+            isSequenceRunning.set(false)
+            Log.w(TAG, "switchPreset: step1 tap failed")
+            return false
+        }
+        Log.i(TAG, "switchPreset: step1 cookie (" + p1.x + "," + p1.y + ")")
+        seqHandler.postDelayed({
+            // ② '프리셋 ▾' 버튼
+            if (!tapRaw(p2.x.toFloat(), p2.y.toFloat())) {
+                isSequenceRunning.set(false)
+                Log.w(TAG, "switchPreset: step2 tap failed")
+                return@postDelayed
+            }
+            Log.i(TAG, "switchPreset: step2 preset button (" + p2.x + "," + p2.y + ")")
+            seqHandler.postDelayed({
+                // ③ '프리셋 N' 줄
+                if (!tapRaw(p3.x.toFloat(), p3.y.toFloat())) {
+                    isSequenceRunning.set(false)
+                    Log.w(TAG, "switchPreset: step3 tap failed")
+                    return@postDelayed
+                }
+                Log.i(TAG, "switchPreset: step3 preset " + idx + " (" + p3.x + "," + p3.y + ")")
+                seqHandler.postDelayed({
+                    // ④ 주황 X 닫기
+                    if (!tapRaw(p4.x.toFloat(), p4.y.toFloat())) {
+                        isSequenceRunning.set(false)
+                        Log.w(TAG, "switchPreset: step4 tap failed")
+                        return@postDelayed
+                    }
+                    Log.i(TAG, "switchPreset: step4 close (" + p4.x + "," + p4.y + ")")
+                    seqHandler.postDelayed({
+                        isSequenceRunning.set(false)
+                        Log.i(TAG, "switchPreset: done, preset " + idx)
+                        try {
+                            afterClose?.invoke()
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "switchPreset afterClose failed", t)
+                        }
+                    }, PRESET_STEP4_DELAY_MS)
+                }, PRESET_STEP3_DELAY_MS)
+            }, PRESET_STEP2_DELAY_MS)
+        }, PRESET_STEP1_DELAY_MS)
+        return true
     }
 }

@@ -2,7 +2,12 @@ package com.chunseongjun.crumbleoverlay
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Locale
+
+/** 보스별 프리셋 규칙 한 개: 보스 이름에 keyword 가 들어 있으면 preset(1~7) 로 바꾼다. */
+data class BossRule(val keyword: String, val preset: Int)
 
 /**
  * 메인 화면(Activity)과 오버레이 서비스가 같은 값을 보고 쓰는 저장소.
@@ -21,10 +26,18 @@ object Prefs {
     const val KEY_BOSS_AUTO = "boss_auto_move_enabled" // 보스 등장 시 오른쪽으로 밀기 (기본 OFF)
     const val KEY_BOSS_MOVE_MS = "boss_move_ms"        // 미는 시간(ms), 기본 2000ms
 
+    // ---- 보스별 프리셋 자동 전환 (선택 기능 · 기본 OFF) ----
+    const val KEY_BOSS_PRESET_AUTO = "boss_preset_auto_enabled" // 보스 이름에 맞는 프리셋으로 자동 전환 (기본 false)
+    const val KEY_BOSS_PRESET_RULES = "boss_preset_rules"       // [{"keyword":"늑대","preset":2}, ...] JSON 배열
+    const val KEY_LAST_BOSS_NAME = "last_boss_name"             // 마지막으로 OCR 로 읽은 보스 이름
+
     const val DEFAULT_BOSS_MOVE_MS = 2000L
     const val MIN_BOSS_MOVE_MS = 500L
     const val MAX_BOSS_MOVE_MS = 4000L
     const val STEP_BOSS_MOVE_MS = 500L
+
+    const val PRESET_MIN = 1
+    const val PRESET_MAX = 7
 
     fun get(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -57,4 +70,89 @@ object Prefs {
 
     fun formatBossMoveSeconds(ms: Long): String =
         String.format(Locale.US, "%.1f초", ms / 1000.0)
+
+    // ---------------------------------------------------------------------
+    // 보스별 프리셋 자동 전환
+    // ---------------------------------------------------------------------
+
+    /** 보스별 프리셋 자동 전환이 켜져 있는가? (기본 꺼짐) */
+    fun isBossPresetAutoEnabled(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_BOSS_PRESET_AUTO, false)
+
+    /** 마지막으로 OCR 로 읽은 보스 이름. 아직 없으면 빈 문자열. */
+    fun lastBossName(p: SharedPreferences): String =
+        p.getString(KEY_LAST_BOSS_NAME, "") ?: ""
+
+    fun setLastBossName(p: SharedPreferences, name: String) {
+        p.edit().putString(KEY_LAST_BOSS_NAME, name).apply()
+    }
+
+    /**
+     * OCR 로 읽은 보스 이름을 다듬는다.
+     *  - 줄바꿈/연속 공백 → 공백 한 칸
+     *  - 앞뒤의 군더더기 문장부호·기호 제거 (예: "• 초코크림 늑대 망치공주 •" → "초코크림 늑대 망치공주")
+     */
+    fun cleanBossName(raw: String): String {
+        val s = raw.replace(Regex("\\s+"), " ").trim()
+        return s.trim { !it.isLetterOrDigit() }
+    }
+
+    /** 비교용 열쇠: 공백을 모두 지우고 소문자로 (예: "초코크림 늑대" == "초코크림늑대"). */
+    fun normalizeBossKey(s: String): String =
+        s.replace(Regex("\\s+"), "").lowercase(Locale.ROOT)
+
+    /** 저장된 규칙 목록을 읽는다. JSON 이 깨져 있으면 빈 목록. */
+    fun getBossRules(p: SharedPreferences): List<BossRule> {
+        val raw = p.getString(KEY_BOSS_PRESET_RULES, "[]") ?: "[]"
+        val out = ArrayList<BossRule>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val keyword = cleanBossName(o.optString("keyword", ""))
+                val preset = o.optInt("preset", 0)
+                if (keyword.isNotEmpty() && preset in PRESET_MIN..PRESET_MAX) {
+                    out.add(BossRule(keyword, preset))
+                }
+            }
+        } catch (_: Throwable) {
+            // 깨진 JSON 은 무시하고 빈 목록으로 동작
+        }
+        return out
+    }
+
+    /** 규칙 목록을 [{"keyword":"...","preset":N}, ...] JSON 으로 저장한다. */
+    fun saveBossRules(p: SharedPreferences, rules: List<BossRule>) {
+        val arr = JSONArray()
+        for (r in rules) {
+            val keyword = cleanBossName(r.keyword)
+            if (keyword.isEmpty()) continue
+            val o = JSONObject()
+            o.put("keyword", keyword)
+            o.put("preset", r.preset.coerceIn(PRESET_MIN, PRESET_MAX))
+            arr.put(o)
+        }
+        p.edit().putString(KEY_BOSS_PRESET_RULES, arr.toString()).apply()
+    }
+
+    /**
+     * OCR 로 읽은 보스 이름에 맞는 프리셋(1..7)을 찾는다. 맞는 규칙이 없으면 null.
+     *  - 공백을 모두 지워 비교하므로 "초코크림 늑대" / "초코크림늑대" 둘 다 같은 규칙으로 잡힌다.
+     *  - 규칙 keyword 가 보스 이름의 일부(substring)이면 일치. 예) "늑대" → "초코크림 늑대 망치공주"
+     *  - 먼저 등록한 규칙이 우선한다.
+     */
+    fun findPresetForBoss(bossName: String, rules: List<BossRule>): Int? {
+        val boss = normalizeBossKey(bossName)
+        if (boss.isEmpty()) return null
+        for (r in rules) {
+            val kw = normalizeBossKey(r.keyword)
+            if (kw.isEmpty()) continue
+            if (boss.contains(kw)) return r.preset.coerceIn(PRESET_MIN, PRESET_MAX)
+        }
+        return null
+    }
+
+    /** 저장된 규칙에서 바로 찾는 편의 함수. */
+    fun findPresetForBoss(p: SharedPreferences, bossName: String): Int? =
+        findPresetForBoss(bossName, getBossRules(p))
 }

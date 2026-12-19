@@ -40,7 +40,9 @@ data class OverlayModel(
     val bossAuto: Boolean = false,
     val bossMoveMs: Long = Prefs.DEFAULT_BOSS_MOVE_MS,
     val bossVisible: Boolean = false,
-    val accessibilityReady: Boolean = false
+    val accessibilityReady: Boolean = false,
+    val presetAuto: Boolean = false,
+    val lastBossName: String = ""
 )
 
 /**
@@ -64,6 +66,7 @@ class OverlayView(
         fun onBossMoveToggle()
         fun onBossMoveDelta(deltaMs: Long)
         fun onBossMoveTest()
+        fun onBossPresetToggle()
     }
 
     private val density: Float = context.resources.displayMetrics.density
@@ -85,6 +88,8 @@ class OverlayView(
     private val btnBossPlus = TextView(context)
     private val tvBossMs = TextView(context)
     private val tvBossStatus = TextView(context)
+    private val btnPresetToggle = TextView(context)
+    private val tvBossName = TextView(context)
 
     private var expanded = false
     private var lastModel: OverlayModel? = null
@@ -123,7 +128,7 @@ class OverlayView(
         header.gravity = Gravity.CENTER_VERTICAL
         header.setPadding(dp(14), dp(8), dp(4), dp(8))
 
-        tvMain.text = "크럼블 투력컷 준비 중…"
+        tvMain.text = "동물농장 편해져라 얍 준비 중…"
         tvMain.setTextColor(Color.WHITE)
         tvMain.textSize = 14f
         tvMain.setTypeface(Typeface.DEFAULT_BOLD)
@@ -392,6 +397,37 @@ class OverlayView(
             )
         )
 
+        // 보스별 프리셋 자동 전환: [프리셋 자동: ON/OFF]  +  [감지 보스: …]
+        val presetRow = LinearLayout(context)
+        presetRow.orientation = LinearLayout.HORIZONTAL
+        presetRow.gravity = Gravity.CENTER_VERTICAL
+        presetRow.setPadding(0, dp(6), 0, 0)
+
+        btnPresetToggle.text = "프리셋 자동: OFF"
+        btnPresetToggle.textSize = 12f
+        btnPresetToggle.setTypeface(Typeface.DEFAULT_BOLD)
+        btnPresetToggle.gravity = Gravity.CENTER
+        btnPresetToggle.setPadding(dp(6), dp(2), dp(6), dp(2))
+        btnPresetToggle.setOnClickListener { listener.onBossPresetToggle() }
+        presetRow.addView(btnPresetToggle, LinearLayout.LayoutParams(0, dp(36), 1f))
+
+        tvBossName.text = "감지 보스: —"
+        tvBossName.setTextColor(Color.parseColor("#CBD5E1"))
+        tvBossName.textSize = 11f
+        tvBossName.gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        tvBossName.maxLines = 1
+        tvBossName.ellipsize = android.text.TextUtils.TruncateAt.END
+        tvBossName.setPadding(dp(6), 0, 0, 0)
+        presetRow.addView(tvBossName, LinearLayout.LayoutParams(0, dp(36), 1f))
+
+        panel.addView(
+            presetRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
         tvBossStatus.setTextColor(Color.parseColor("#94A3B8"))
         tvBossStatus.textSize = 11f
         tvBossStatus.setPadding(0, dp(4), 0, 0)
@@ -544,6 +580,28 @@ class OverlayView(
             )
         }
         tvBossMs.text = "이동 " + Prefs.formatBossMoveSeconds(model.bossMoveMs)
+        btnPresetToggle.text = if (model.presetAuto) "프리셋 자동: ON" else "프리셋 자동: OFF"
+        btnPresetToggle.setTextColor(if (model.presetAuto) Color.WHITE else Color.parseColor("#CBD5E1"))
+        btnPresetToggle.background = if (model.presetAuto) {
+            roundedBg(
+                Color.parseColor("#14532D"),
+                Color.parseColor("#22C55E"),
+                dp(8),
+                dp(1)
+            )
+        } else {
+            roundedBg(
+                Color.parseColor("#2A3444"),
+                Color.parseColor("#475569"),
+                dp(8),
+                dp(1)
+            )
+        }
+        tvBossName.text = if (model.lastBossName.isEmpty()) {
+            "감지 보스: —"
+        } else {
+            "감지 보스: " + model.lastBossName
+        }
         when {
             model.bossAuto && !model.accessibilityReady -> {
                 tvBossStatus.text =
