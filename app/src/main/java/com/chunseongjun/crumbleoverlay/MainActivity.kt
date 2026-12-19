@@ -1217,6 +1217,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 지금 앱 창이 올라가 있는 화면 크기 (세로 모드면 세로×가로) */
+    @Suppress("DEPRECATION")
     private fun currentScreenSize(): Point {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -1224,7 +1225,6 @@ class MainActivity : AppCompatActivity() {
             Point(bounds.width(), bounds.height())
         } else {
             val point = Point()
-            @Suppress("DEPRECATION")
             wm.defaultDisplay.getRealSize(point)
             point
         }
