@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">크럼블 투력컷 오버레이</string>
+
+    <!-- 알림 -->
+    <string name="notif_channel">투력컷 오버레이 상태</string>
+    <string name="notif_channel_desc">화면 인식 중임을 알려주는 알림</string>
+    <string name="notif_title">크럼블 투력컷 오버레이 실행 중</string>
+    <string name="notif_text">화면을 읽어 투력컷을 계산하고 있어요</string>
+    <string name="notif_stop">중지</string>
+
+    <!-- 메인 화면 -->
+    <string name="screen_title">크럼블 투력컷 오버레이</string>
+    <string name="screen_subtitle">게임 화면 위에 떠서, 내 투력이 지금 단계 컷 대비 몇 %인지와 피해 %를 알려줘요.</string>
+    <string name="perm_checking">다른 앱 위에 표시: 확인 중…</string>
+    <string name="btn_permission">1단계: 다른 앱 위에 표시 허용</string>
+    <string name="btn_start">2단계: 화면 인식 시작</string>
+    <string name="btn_stop">중지</string>
+    <string name="status_no_overlay_permission">다른 앱 위에 표시 권한이 없어서 멈췄어요. 1단계를 먼저 허용해 주세요.</string>
+</resources>

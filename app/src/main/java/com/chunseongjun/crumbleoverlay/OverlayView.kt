@@ -1,0 +1,417 @@
+package com.chunseongjun.crumbleoverlay
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+data class NearRow(
+    val stage: Int,
+    val label: String,
+    val ratioPct: Double?,
+    val dmg: Int?,
+    val current: Boolean
+)
+
+data class OverlayModel(
+    val mode: String,
+    val stageIndex: Int,
+    val stageLabel: String,
+    val fullLabel: String,
+    val manual: Boolean,
+    val cut: Long?,
+    val cutText: String,
+    val ratioPct: Double?,
+    val dmg: Int?,
+    val cpText: String?,
+    val near: List<NearRow>,
+    val set: Int
+)
+
+/**
+ * 화면 위에 뜨는 반투명 알약 모양 오버레이.
+ *  - 접힌 상태: "이면 17단 · 78.7% (피해 15%)" + 닫기(×)
+ *  - 머리 부분을 끌면 이동, 머리 부분을 톡 누르면 펼치기/접기
+ *  - 펼치면: 근처 5단계 목록 · [−] [단계] [+] · [자동 추적 복귀] · 인식 CP/컷 읽기
+ */
+class OverlayView(
+    private val context: Context,
+    private val windowManager: WindowManager,
+    private val layoutParams: WindowManager.LayoutParams,
+    private val listener: Listener
+) {
+
+    interface Listener {
+        fun onClose()
+        fun onStageDelta(delta: Int)
+        fun onStageSelected(stage: Int)
+        fun onAutoTracking()
+    }
+
+    private val density: Float = context.resources.displayMetrics.density
+    private fun dp(value: Int): Int = (value * density).roundToInt()
+
+    private val root = LinearLayout(context)
+    private val header = LinearLayout(context)
+    private val tvMain = TextView(context)
+    private val tvClose = TextView(context)
+    private val panel = LinearLayout(context)
+    private val rowsBox = LinearLayout(context)
+    private val tvStageCtl = TextView(context)
+    private val btnAuto = TextView(context)
+    private val tvReadout = TextView(context)
+
+    private var expanded = false
+    private var lastModel: OverlayModel? = null
+
+    val view: View get() = root
+
+    init {
+        buildRoot()
+        buildHeader()
+        buildPanel()
+        setupDrag()
+    }
+
+    private fun roundedBg(fill: Int, stroke: Int, radius: Int, strokeWidth: Int): GradientDrawable {
+        val d = GradientDrawable()
+        d.shape = GradientDrawable.RECTANGLE
+        d.setColor(fill)
+        d.cornerRadius = radius.toFloat()
+        d.setStroke(strokeWidth, stroke)
+        return d
+    }
+
+    private fun buildRoot() {
+        root.orientation = LinearLayout.VERTICAL
+        root.background = roundedBg(
+            Color.parseColor("#E612161F"),
+            Color.parseColor("#66FFFFFF"),
+            dp(18),
+            dp(1)
+        )
+        root.elevation = dp(6).toFloat()
+    }
+
+    private fun buildHeader() {
+        header.orientation = LinearLayout.HORIZONTAL
+        header.gravity = Gravity.CENTER_VERTICAL
+        header.setPadding(dp(14), dp(8), dp(4), dp(8))
+
+        tvMain.text = "크럼블 투력컷 준비 중…"
+        tvMain.setTextColor(Color.WHITE)
+        tvMain.textSize = 14f
+        tvMain.setTypeface(Typeface.DEFAULT_BOLD)
+        tvMain.maxLines = 1
+        header.addView(
+            tvMain,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        tvClose.text = "×"
+        tvClose.setTextColor(Color.parseColor("#E5E7EB"))
+        tvClose.textSize = 18f
+        tvClose.gravity = Gravity.CENTER
+        tvClose.setPadding(dp(8), dp(2), dp(10), dp(2))
+        tvClose.contentDescription = "오버레이 끄기"
+        tvClose.setOnClickListener { listener.onClose() }
+        header.addView(
+            tvClose,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        root.addView(
+            header,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+    }
+
+    private fun buildPanel() {
+        panel.orientation = LinearLayout.VERTICAL
+        panel.setPadding(dp(14), 0, dp(14), dp(10))
+        panel.visibility = View.GONE
+
+        val divider = View(context)
+        divider.setBackgroundColor(Color.parseColor("#33FFFFFF"))
+        panel.addView(
+            divider,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+        )
+
+        rowsBox.orientation = LinearLayout.VERTICAL
+        panel.addView(
+            rowsBox,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        )
+
+        val controls = LinearLayout(context)
+        controls.orientation = LinearLayout.HORIZONTAL
+        controls.gravity = Gravity.CENTER_VERTICAL
+        controls.setPadding(0, dp(6), 0, 0)
+
+        val btnMinus = makeSmallButton("−", 18f)
+        btnMinus.setOnClickListener { listener.onStageDelta(-1) }
+        controls.addView(btnMinus, LinearLayout.LayoutParams(dp(44), dp(36)))
+
+        tvStageCtl.text = "17단계"
+        tvStageCtl.setTextColor(Color.WHITE)
+        tvStageCtl.textSize = 15f
+        tvStageCtl.setTypeface(Typeface.DEFAULT_BOLD)
+        tvStageCtl.gravity = Gravity.CENTER
+        controls.addView(
+            tvStageCtl,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        val btnPlus = makeSmallButton("+", 18f)
+        btnPlus.setOnClickListener { listener.onStageDelta(1) }
+        controls.addView(btnPlus, LinearLayout.LayoutParams(dp(44), dp(36)))
+
+        btnAuto.text = "자동 추적 복귀"
+        btnAuto.setTextColor(Color.parseColor("#93C5FD"))
+        btnAuto.textSize = 12f
+        btnAuto.gravity = Gravity.CENTER
+        btnAuto.setPadding(dp(8), dp(2), dp(8), dp(2))
+        btnAuto.background = roundedBg(
+            Color.parseColor("#1E3A5F"),
+            Color.parseColor("#3B82F6"),
+            dp(8),
+            dp(1)
+        )
+        btnAuto.setOnClickListener { listener.onAutoTracking() }
+        btnAuto.visibility = View.GONE
+        controls.addView(
+            btnAuto,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(36)
+            ).apply { leftMargin = dp(6) }
+        )
+
+        panel.addView(
+            controls,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        tvReadout.setTextColor(Color.parseColor("#CBD5E1"))
+        tvReadout.textSize = 12f
+        tvReadout.setLineSpacing(dp(2).toFloat(), 1f)
+        panel.addView(
+            tvReadout,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        )
+
+        root.addView(
+            panel,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+    }
+
+    private fun makeSmallButton(label: String, sizeSp: Float): TextView {
+        val tv = TextView(context)
+        tv.text = label
+        tv.setTextColor(Color.WHITE)
+        tv.textSize = sizeSp
+        tv.setTypeface(Typeface.DEFAULT_BOLD)
+        tv.gravity = Gravity.CENTER
+        tv.background = roundedBg(
+            Color.parseColor("#2A3444"),
+            Color.parseColor("#475569"),
+            dp(8),
+            dp(1)
+        )
+        return tv
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupDrag() {
+        var startX = 0f
+        var startY = 0f
+        var startLpX = 0
+        var startLpY = 0
+        var dragging = false
+
+        header.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = event.rawX
+                    startY = event.rawY
+                    startLpX = layoutParams.x
+                    startLpY = layoutParams.y
+                    dragging = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - startX).roundToInt()
+                    val dy = (event.rawY - startY).roundToInt()
+                    if (!dragging && (abs(dx) > dp(6) || abs(dy) > dp(6))) dragging = true
+                    if (dragging) {
+                        layoutParams.x = startLpX + dx
+                        layoutParams.y = startLpY + dy
+                        try {
+                            windowManager.updateViewLayout(root, layoutParams)
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!dragging) toggleExpanded()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+    }
+
+    private fun toggleExpanded() {
+        expanded = !expanded
+        panel.visibility = if (expanded) View.VISIBLE else View.GONE
+        clampIntoViewport()
+    }
+
+    private fun clampIntoViewport() {
+        try {
+            val dm = context.resources.displayMetrics
+            val maxX = (dm.widthPixels - dp(56)).coerceAtLeast(0)
+            val maxY = (dm.heightPixels - dp(56)).coerceAtLeast(0)
+            layoutParams.x = layoutParams.x.coerceIn(0, maxX)
+            layoutParams.y = layoutParams.y.coerceIn(0, maxY)
+            windowManager.updateViewLayout(root, layoutParams)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun render(model: OverlayModel) {
+        if (model == lastModel) return
+        lastModel = model
+
+        tvMain.text = mainText(model)
+        tvMain.setTextColor(if (model.ratioPct != null) colorFor(model.ratioPct) else Color.WHITE)
+
+        rowsBox.removeAllViews()
+        if (model.near.isEmpty()) {
+            val empty = TextView(context)
+            empty.text = "근처 단계: —"
+            empty.setTextColor(Color.parseColor("#94A3B8"))
+            empty.textSize = 12f
+            empty.setPadding(dp(8), dp(5), dp(8), dp(5))
+            rowsBox.addView(
+                empty,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        } else {
+            for (row in model.near) {
+                rowsBox.addView(
+                    buildRowView(row),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                )
+            }
+        }
+
+        tvStageCtl.text = when {
+            model.stageIndex <= 0 -> "단계 인식 중…"
+            model.mode == CpCalculator.MODE_MAIN -> "일반 ${model.fullLabel}"
+            model.manual -> "${model.fullLabel} (수동)"
+            else -> "${model.fullLabel} (자동)"
+        }
+        btnAuto.visibility =
+            if (model.mode == CpCalculator.MODE_RIFT && model.manual) View.VISIBLE else View.GONE
+
+        val sb = StringBuilder()
+        sb.append("인식 CP: ").append(model.cpText ?: "아직 못 읽음")
+        sb.append("\n컷: ").append(model.cutText)
+        if (model.ratioPct != null && model.dmg != null) {
+            sb.append("  ·  ")
+                .append(CpParser.formatPercent1(model.ratioPct))
+                .append("%  ·  피해 ")
+                .append(model.dmg)
+                .append("%")
+        }
+        if (model.mode == CpCalculator.MODE_RIFT && model.set > 0) {
+            sb.append("\n세트 ").append(model.set)
+        }
+        tvReadout.text = sb.toString()
+    }
+
+    private fun buildRowView(row: NearRow): TextView {
+        val tv = TextView(context)
+        val pctText = if (row.ratioPct != null) {
+            CpParser.formatPercent1(row.ratioPct) + "%"
+        } else {
+            "—"
+        }
+        val dmgText = if (row.dmg != null) "피해 ${row.dmg}%" else "피해 —"
+        tv.text = String.format(Locale.US, "%s   %s   %s", row.label, pctText, dmgText)
+        tv.setTextColor(if (row.current) Color.WHITE else colorFor(row.ratioPct))
+        tv.textSize = if (row.current) 14f else 13f
+        tv.setTypeface(if (row.current) Typeface.DEFAULT_BOLD else Typeface.DEFAULT)
+        tv.setPadding(dp(8), dp(5), dp(8), dp(5))
+        if (row.current) {
+            tv.background = roundedBg(
+                Color.parseColor("#334155"),
+                Color.parseColor("#64748B"),
+                dp(8),
+                dp(1)
+            )
+        }
+        tv.setOnClickListener { listener.onStageSelected(row.stage) }
+        return tv
+    }
+
+    private fun mainText(m: OverlayModel): String {
+        val prefix = if (m.mode == CpCalculator.MODE_MAIN) "일반 " else "이면 "
+        if (m.stageIndex <= 0) {
+            return if (m.mode == CpCalculator.MODE_MAIN) "일반 스테이지" else "이면 · 단계 인식 중…"
+        }
+        val pct = m.ratioPct
+        val dmg = m.dmg
+        if (pct == null || dmg == null) {
+            return prefix + m.stageLabel + " · CP 인식 중…"
+        }
+        return prefix + m.stageLabel + " · " + CpParser.formatPercent1(pct) + "% (피해 " + dmg + "%)"
+    }
+
+    private fun colorFor(pct: Double?): Int = when {
+        pct == null -> Color.WHITE
+        pct >= 100.0 -> Color.parseColor("#4ADE80")
+        pct >= 75.0 -> Color.parseColor("#FBBF24")
+        else -> Color.parseColor("#F87171")
+    }
+}
