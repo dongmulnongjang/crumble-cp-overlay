@@ -55,11 +55,11 @@
 
     <!-- 부스러기 쟁탈전 자동 수거 -->
     <string name="crumbs_card_title">부스러기 쟁탈전 자동 수거 (선택 · 기본 꺼짐)</string>
-    <string name="crumbs_switch">일정 시간마다 의뢰 지도 돈 아이콘 자동 수거</string>
+    <string name="crumbs_switch">1분마다 의뢰 지도 수거 터치 (돈 → 보상 받기 → 6시 X)</string>
     <string name="crumbs_interval_label">수거 간격</string>
     <string name="crumbs_last_none">최근 수거: 없음</string>
     <string name="btn_crumbs_test">지금 1회 수거 테스트</string>
-    <string name="crumbs_card_help">부스러기 쟁탈전 → 의뢰 지도 화면을 열어 둔 상태에서만 동작해요. 화면 맨 위 글자를 읽어 의뢰 지도가 맞으면 내 포탈 위에 뜬 돈 아이콘(초록 지폐·금색 동전)을 1번 눌러 내 땅 보상을 한번에 일괄 수거하고(돈 아이콘을 못 찾으면 1번 포탈을 1번 눌러요), 보상 팝업(채굴 성공!)이 떴을 때만 아래 가운데 주황 X로 닫아요. 포탈 상세 패널이 열리면 보상 받기 → ↩로 닫아요. 접근성 서비스와 화면 인식이 켜져 있어야 해요.</string>
+    <string name="crumbs_card_help">부스러기 쟁탈전 → 의뢰 지도 화면을 열어 둔 상태에서만 동작해요. 화면 글자를 읽지 않고(OCR 없음), 1분마다 ① 내 포탈 위 돈 아이콘(초록 지폐·금색 동전)을 픽셀로 찾아 1번 탭(못 찾으면 1번 포탈 자리) → 1.2초 뒤 ② 보상 받기 버튼 → 1.2초 뒤 ③ 아래 가운데 6시 주황 X 로 닫기 만 하는 단순 터치예요. 픽셀 색으로 아직 패널/팝업이 남아 있으면 6시 X 를 0.8초 뒤 한 번 더 누르고, 의뢰 지도가 아닌 화면(픽셀 확인)이면 아무것도 누르지 않고 건너뜁니다. 수거 간격 기본값은 1분이에요. 접근성 서비스와 화면 인식이 켜져 있어야 해요.</string>
     <string name="crumbs_not_map">의뢰 지도 아님 · 대기</string>
     <string name="crumbs_need_accessibility">접근성 서비스가 꺼져 있어요</string>
     <string name="crumbs_sequence_busy">다른 동작 실행 중 · 잠시 후 다시</string>

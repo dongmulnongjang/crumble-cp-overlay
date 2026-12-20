@@ -39,6 +39,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
@@ -171,7 +172,15 @@ class OverlayService : Service() {
         private const val CRUMBS_POPUP_SETTLE_MS = 900L   // 슬롯 탭 → 보상 팝업이 다 뜰 때까지
         private const val CRUMBS_AFTER_CLOSE_MS = 600L    // 주황 X/뒤로가기 탭 → 닫혀 다음 슬롯 탭까지
         private const val CRUMBS_NEXT_SLOT_MS = 300L      // 팝업이 없을 때 다음 슬롯까지
-        private const val CRUMBS_TICK_MS = 15000L         // 주기 확인 간격(15초)
+        // v7.8: 쟁탈전 수거 = OCR 없이 1분마다 [돈 아이콘 → 보상 받기 → 6시 X] 만 누르는 터치 사이클
+        private const val CRUMBS_CLAIM_SETTLE_MS = 1200L   // 돈 아이콘 탭 → 포탈 패널이 뜰 때까지
+        private const val CRUMBS_CLAIM_TAP_GAP_MS = 1200L  // 보상 받기 탭 → 보상(+60) 팝업/패널이 뜰 때까지
+        private const val CRUMBS_CLOSE_RETRY_MS = 800L     // 6시 X 탭 → 아직 패널/팝업이면 한 번 더 누르기 전
+        // v7.8: 픽셀 색으로 본 화면 상태 (OCR 없음)
+        private const val CRUMBS_STATE_UNKNOWN = -1
+        private const val CRUMBS_STATE_MAP = 0
+        private const val CRUMBS_STATE_PANEL = 1
+        private const val CRUMBS_TICK_MS = 5000L          // v7.8: 1분 간격을 놓치지 않게 15초 → 5초 틱
         private const val CRUMBS_GUARD_KEYWORDS = "부스러기,의뢰,쟁탈전"
         private const val CRUMBS_POPUP_KEYWORDS = "채굴,성공,획득한,보상"
 
@@ -347,6 +356,13 @@ class OverlayService : Service() {
         private const val PT_FILTER_TAP_GAP_MS = 450L
         private const val PT_SCOUT_COOLDOWN_MS = 10 * 60 * 1000L
         private const val PT_ROW_MAX = 3
+        // v7.8: 전체 판별 OCR 비트맵 최대 폭 — LD플레이어(1080x2316)에서 OCR 1회 10~13초를 줄인다
+        //   (1080 폭 전체 화면 1037x2235 → 720x1552 로 줄여 ML Kit 입력 픽셀을 약 절반으로)
+        private const val OCR_MAX_WIDTH = 720
+        // v7.8: 정찰 진행 중 재확인 간격 (정찰 슬롯 쿨다운 10분 ÷ 3 ≒ 3분 20초)
+        private const val PT_SCOUT_RECHECK_MS = PT_SCOUT_COOLDOWN_MS / 3
+        // v7.8: 정찰 현황 판독 불가 재확인 간격
+        private const val PT_MAP_UNKNOWN_RECHECK_MS = 60 * 1000L
 
         // -----------------------------------------------------------------
         // 아레나 자동 도전 (v5 · 기본 OFF)
@@ -619,6 +635,7 @@ class OverlayService : Service() {
         SCOUT_OPEN,
         SCOUT_SEND,
         SCOUT_CLOSED,
+        DIAMOND_WAIT,
         ERROR_RECOVER
     }
 
@@ -663,6 +680,28 @@ class OverlayService : Service() {
     private var ptRecoverReason = ""
     private var ptRecoverTaps = 0
     private var ptFromFaHandover = false
+    // v7.8: PT 지도 아르바이트 배지(갈색 다이아 + '정찰 완료!') 스캔 · 정찰 진행 중 대기 상태
+    private var ptDiamondCandidates: List<FaBadge> = emptyList()
+    private var ptDiamondIndex = 0
+    private var ptDiamondPoint: Point? = null
+    private var ptDiamondPhase = 0
+    private var ptDiamondScout: Int? = null
+    private var ptDiamondUtilText = ""
+    private var ptMapWaitUntil = 0L
+    private var ptMapWaitMessage = ""
+    private var ptLastScout: Int? = null
+    private var ptScoutModalBusy = false
+    // v7.8: OCR 소요 시간·입력 크기 진단 (LD플레이어 OCR 지연 확인용)
+    private var faLastOcrRawW = 0
+    private var faLastOcrRawH = 0
+    private var faLastOcrOutW = 0
+    private var faLastOcrOutH = 0
+    private var faLastOcrMs = 0L
+    private var ptLastOcrRawW = 0
+    private var ptLastOcrRawH = 0
+    private var ptLastOcrOutW = 0
+    private var ptLastOcrOutH = 0
+    private var ptLastOcrMs = 0L
 
     // ---- 아레나 자동 도전 (v5) 상태 (메인 스레드에서만 읽고 쓴다) ----
     private enum class ArState { START, INFO }
@@ -2154,18 +2193,19 @@ class OverlayService : Service() {
         val gen = crumbsGen
         refreshOverlay()
 
-        // 1) 화면 맨 위가 "부스러기 쟁탈전 / 의뢰 지도" 인지 확인 (의뢰 지도 화면에서만 동작)
-        var gx0 = (CRUMBS_GUARD_X0 * w).toInt()
-        var gy0 = (CRUMBS_GUARD_Y0 * w).toInt()
-        var gx1 = (CRUMBS_GUARD_X1 * w).toInt()
-        var gy1 = (CRUMBS_GUARD_Y1 * w).toInt()
-        if (ScreenProfile.isTablet(Prefs.deviceProfile(prefs), w.toFloat(), h.toFloat())) {
-            val gb = tabBox(TabletGeometry.crumbsGuardBox(w.toFloat()))
-            gx0 = gb[0]; gy0 = gb[1]; gx1 = gb[2]; gy1 = gb[3]
-        }
-        // v7.1: 오버레이를 접은 직후 화면이 정리될 시간을 준 뒤 첫 확인을 한다
+        // v7.8: 화면 확인 OCR·보상 팝업 OCR 을 모두 건어내고, 1분마다 [돈 아이콘 → 보상 받기 → 6시 X] 만 누른다.
+        //   시작할 때만 픽셀 색으로 의뢰 지도인지 빠르게 확인한다 (OCR 없음 · 0.1초).
         mainHandler.postDelayed({
-            if (isCrumbsActive(gen)) captureBandNow(gx0, gy0, gx1, gy1) { bmp -> onCrumbsGuardCaptured(bmp, gen) }
+            if (!isCrumbsActive(gen)) return@postDelayed
+            captureCrumbsMapState { state ->
+                if (!isCrumbsActive(gen)) return@captureCrumbsMapState
+                if (state == CRUMBS_STATE_MAP) {
+                    tapCrumbsSlot(gen)
+                } else {
+                    diag("COL", "의뢰 지도 아님(픽셀 · state=" + state + ") → 터치 건너뜀")
+                    finishCrumbs(getString(R.string.crumbs_not_map))
+                }
+            }
         }, OVERLAY_SETTLE_MS)
     }
 
@@ -2323,18 +2363,177 @@ class OverlayService : Service() {
             crumbsSlot = found.slot
             ok = AutoMoveAccessibilityService.tap(found.cx.toFloat(), found.cy.toFloat())
             Log.i(TAG, "crumbs tap money icon slot " + found.slot + " (" + found.cx + "," + found.cy + ") px=" + found.px)
+            diag("COL", "돈 아이콘 탭: 슬롯 " + found.slot + " (" + found.cx + "," + found.cy + ") · 픽셀 " + found.px + " → " + CRUMBS_CLAIM_SETTLE_MS + "ms 뒤 보상 받기")
         } else {
             val pt = AutoMoveAccessibilityService.crumbsSlotPoint(1, w, h)
             ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
             Log.i(TAG, "crumbs tap slot 1 (돈 아이콘 미감지 폴백) (" + pt.x + "," + pt.y + ")")
+            diag("COL", "돈 아이콘 미감지 → 1번 슬롯 탭 (" + pt.x + "," + pt.y + ") → " + CRUMBS_CLAIM_SETTLE_MS + "ms 뒤 보상 받기")
         }
         if (!ok) {
             finishCrumbs(getString(R.string.crumbs_tap_failed))
             return
         }
+        // v7.8: 보상 팝업 OCR 대신 1.2초 뒤 바로 보상 받기 버튼을 누른다
         mainHandler.postDelayed({
-            if (isCrumbsActive(gen)) captureCrumbsPopup(gen)
-        }, CRUMBS_POPUP_SETTLE_MS)
+            if (isCrumbsActive(gen)) crumbsStepClaim(gen)
+        }, CRUMBS_CLAIM_SETTLE_MS)
+    }
+
+    /** v7.8: 돈 아이콘 탭 뒤 1.2초 — 패널이 열렸으면 보상 받기 탭, 지도 그대로면 보상이 없는 것이라 끝낸다. */
+    private fun crumbsStepClaim(gen: Int) {
+        if (!isCrumbsActive(gen)) return
+        captureCrumbsMapState { state ->
+            if (!isCrumbsActive(gen)) return@captureCrumbsMapState
+            if (state == CRUMBS_STATE_MAP) {
+                // 돈 아이콘 탭으로 패널이 안 열렸다 = 지금 수거할 보상이 없다 → 6시 X 를 누르지 않고 끝낸다
+                diag("COL", "포탈 패널이 안 열림(지도 그대로) → 보상 받기·6시 X 생략")
+                finishCrumbs("수거할 보상 없음")
+                return@captureCrumbsMapState
+            }
+            val w = screenW.toFloat()
+            val h = screenH.toFloat()
+            val pt = AutoMoveAccessibilityService.portalActionPoint(w, h)
+            val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+            if (!ok) {
+                finishCrumbs(getString(R.string.crumbs_tap_failed))
+                return@captureCrumbsMapState
+            }
+            diag("COL", "보상 받기 탭 (" + pt.x + "," + pt.y + ") → " + CRUMBS_CLAIM_TAP_GAP_MS + "ms 뒤 6시 X")
+            mainHandler.postDelayed({
+                if (isCrumbsActive(gen)) crumbsStepClose(gen)
+            }, CRUMBS_CLAIM_TAP_GAP_MS)
+        }
+    }
+
+    /** v7.8: 보상(+60)이 뚰 뒤 아래 가운데 6시 X 를 누른다. (OCR 없음) */
+    private fun crumbsStepClose(gen: Int) {
+        if (!isCrumbsActive(gen)) return
+        val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
+        val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+        if (!ok) {
+            finishCrumbs(getString(R.string.crumbs_tap_failed))
+            return
+        }
+        crumbsCollected++
+        Log.i(TAG, "crumbs 6시 X tap (" + pt.x + "," + pt.y + ")")
+        diag("COL", "6시 X 탭 (" + pt.x + "," + pt.y + ") · " + CRUMBS_CLOSE_RETRY_MS + "ms 뒤 패널 남았나 확인")
+        mainHandler.postDelayed({
+            if (isCrumbsActive(gen)) crumbsStepCloseCheck(gen)
+        }, CRUMBS_CLOSE_RETRY_MS)
+    }
+
+    /** v7.8: 6시 X 로 아직 패널/팝업이 남아 있으면(픽셀 확인) 6시 X 를 한 번 더 누르고 끝낸다. */
+    private fun crumbsStepCloseCheck(gen: Int) {
+        if (!isCrumbsActive(gen)) return
+        captureCrumbsMapState { state ->
+            if (!isCrumbsActive(gen)) return@captureCrumbsMapState
+            if (state == CRUMBS_STATE_PANEL) {
+                val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
+                val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+                if (!ok) {
+                    finishCrumbs(getString(R.string.crumbs_tap_failed))
+                    return@captureCrumbsMapState
+                }
+                diag("COL", "6시 X 한 번 더 탭 (" + pt.x + "," + pt.y + ") · 아직 패널/팝업이 남아 있음")
+                mainHandler.postDelayed({
+                    if (isCrumbsActive(gen)) crumbsBlindDone(gen)
+                }, CRUMBS_AFTER_CLOSE_MS)
+            } else {
+                crumbsBlindDone(gen)
+            }
+        }
+    }
+
+    private fun crumbsBlindDone(gen: Int) {
+        if (!isCrumbsActive(gen)) return
+        diag("COL", "1분 수거 터치 완료 (돈→받기→6시X)")
+        finishCrumbs("1분 수거 터치 완료 (돈→받기→6시X)")
+    }
+
+    /**
+     * v7.8: 지금 프레임이 의뢰 지도(밝은 베이지) 인지 패널/팝업(어두운 청록) 인지 픽셀 평균 색만으로 빠르게 본다 (OCR 없음).
+     *  - 실측(955×2048): 지도 가운데 아래 x 0.30~0.70W · 아래에서 0.86~0.70W = 밝은 베이지 (246,230,212)
+     *    포탈 상세 패널(1000325863) = 어두운 청록 (86,105,87) · 보상 팝업(f_04) = 청록 (69,115,137)
+     */
+    private fun crumbsMapPixelState(image: Image): Int {
+        val w = image.width
+        val h = image.height
+        if (w <= 0 || h <= 0) return CRUMBS_STATE_UNKNOWN
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        if (pixelStride != 4) return CRUMBS_STATE_UNKNOWN
+        val limit = buffer.limit()
+        val x0 = (0.30 * w).toInt().coerceIn(0, w - 1)
+        val x1 = (0.70 * w).toInt().coerceIn(x0 + 1, w)
+        val y0 = (h - 0.86 * w).toInt().coerceIn(0, h - 1)
+        val y1 = (h - 0.70 * w).toInt().coerceIn(y0 + 1, h)
+        var n = 0
+        var sumR = 0L
+        var sumG = 0L
+        var y = y0
+        while (y < y1) {
+            val row = y * rowStride
+            var x = x0
+            while (x < x1) {
+                val idx = row + x * 4
+                if (idx + 3 < limit) {
+                    sumR += buffer.get(idx).toInt() and 0xFF
+                    sumG += buffer.get(idx + 1).toInt() and 0xFF
+                    n++
+                }
+                x += 4
+            }
+            y += 4
+        }
+        if (n <= 0) return CRUMBS_STATE_UNKNOWN
+        val meanR = sumR.toDouble() / n
+        val meanG = sumG.toDouble() / n
+        return if (meanR >= 200.0 && meanG >= 180.0) CRUMBS_STATE_MAP else CRUMBS_STATE_PANEL
+    }
+
+    /** v7.8: 최신 프레임을 작업 스레드에서 꺼내 지도/패널 상태를 픽셀로 판정해 메인으로 돌려준다. */
+    private fun captureCrumbsMapState(cb: (Int) -> Unit) {
+        val worker = workerHandler
+        if (worker == null) {
+            cb(CRUMBS_STATE_UNKNOWN)
+            return
+        }
+        worker.post {
+            var image: Image? = null
+            for (attempt in 0 until 8) {
+                if (!running) break
+                image = try {
+                    imageReader?.acquireLatestImage()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "crumbs state acquire failed", t)
+                    null
+                }
+                if (image != null) break
+                try {
+                    Thread.sleep(80L)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+            val img = image
+            var state = CRUMBS_STATE_UNKNOWN
+            if (img != null) {
+                try {
+                    state = crumbsMapPixelState(img)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "crumbs state scan failed", t)
+                } finally {
+                    try {
+                        img.close()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            mainHandler.post { cb(state) }
+        }
     }
 
     /** 화면 가운데 보상 팝업 박스를 캡처한다. */
@@ -2518,13 +2717,16 @@ class OverlayService : Service() {
     /**
      * v7.1: 오버레이 패널이 펼쳐진 상태면 캡처하는 동안만 아주 잠깐 숨긴다.
      *  - 펼친 패널이 화면 왼쪽을 크게 가려 OCR 이 게임 대신 오버레이 글자를 읽는 문제 방지.
-     *  - 접힌 알약은 작아서 숨기지 않는다 (깜빡임 방지). 메인 스레드에서만 호출된다.
+     * v7.8: 접힌 알약도 캡처 동안 숨긴다.
+     *  - LD플레이어 실기기 로그(2026-12-20 22:48~22:54)에서 알약 글자 "이면 단계 인식 중... x" 가 매 OCR 에
+     *    섞여 들어와 화면 판별·제목 OCR 을 오염시켰다 (알약이 상단 제목을 가리기도 함).
+     *  - 캡처는 0.1~0.3초라 깜박임은 잠깐이다. 메인 스레드에서만 호출된다.
      */
     private fun setOverlayCaptureHidden(hidden: Boolean) {
         if (Looper.myLooper() != Looper.getMainLooper()) return
         val view = overlayView?.view ?: return
         if (hidden) {
-            if (overlayView?.isExpanded() == true && !overlayHiddenForCapture) {
+            if (view.visibility == View.VISIBLE && !overlayHiddenForCapture) {
                 view.visibility = View.INVISIBLE
                 overlayHiddenForCapture = true
             }
@@ -2635,6 +2837,58 @@ class OverlayService : Service() {
         val out = Bitmap.createScaledBitmap(src, w, h, true)
         if (out !== src) src.recycle()
         return out
+    }
+
+    /**
+     * v7.8: OCR 에 넣을 비트맵이 OCR_MAX_WIDTH(720) 보다 넓으면 같은 비율로 줄인다 (원본은 재활용).
+     *  - LD플레이어(1080x2316)에서 1037x2235 전체 판별 비트맵은 OCR 1회에 10~13초가 걸렸다.
+     *  - 720 폭으로 줄이면 글자 높이(20~45px → 13~30px)는 ML Kit 한글 인식에 충분하면서 픽셀 수가 절반이 된다.
+     */
+    private fun limitOcrWidth(src: Bitmap, maxW: Int = OCR_MAX_WIDTH): Bitmap {
+        if (src.width <= maxW) return src
+        val outW = maxW
+        val outH = Math.max(1, (src.height.toDouble() * outW / src.width).roundToInt())
+        val out = try {
+            Bitmap.createScaledBitmap(src, outW, outH, true)
+        } catch (t: Throwable) {
+            Log.w(TAG, "ocr downscale failed", t)
+            src
+        }
+        if (out !== src) src.recycle()
+        return out
+    }
+
+    /** v7.8: 진단 로그용 FA OCR 입력 크기·소요 시간 (예: "1037x2235→720x1552 4200ms") */
+    private fun faOcrInfo(): String {
+        if (faLastOcrRawW <= 0) return "OCR ?"
+        val size = if (faLastOcrOutW in 1 until faLastOcrRawW) "" + faLastOcrRawW + "x" + faLastOcrRawH +
+            "→" + faLastOcrOutW + "x" + faLastOcrOutH else "" + faLastOcrRawW + "x" + faLastOcrRawH
+        return "OCR " + size + " " + faLastOcrMs + "ms"
+    }
+
+    /** v7.8: 진단 로그용 PT OCR 입력 크기·소요 시간 */
+    private fun ptOcrInfo(): String {
+        if (ptLastOcrRawW <= 0) return "OCR ?"
+        val size = if (ptLastOcrOutW in 1 until ptLastOcrRawW) "" + ptLastOcrRawW + "x" + ptLastOcrRawH +
+            "→" + ptLastOcrOutW + "x" + ptLastOcrOutH else "" + ptLastOcrRawW + "x" + ptLastOcrRawH
+        return "OCR " + size + " " + ptLastOcrMs + "ms"
+    }
+
+    /**
+     * v7.8: 아래 가운데(6시 방향) 주황 닫기 버튼(X 또는 패널의 ↩)을 탭하고 좌표를 진단 로그에 남긴다.
+     *  - 실기기 LD플레이어(1080x2316) 스크린샷 실측: 주황 X 중심 = 뷰포트 폭의 0.4968W · 아래에서 0.0823W
+     *    → 1080x2316 에서 (537, 2227). 기존 crumbsClosePoint (0.496W, 아래 0.0712W) = (536, 2239) 는 버튼 안.
+     *  - back=true 면 같은 자리의 패널 ↩(ptClosePoint 0.494W, 아래 0.078W) 좌표를 쓴다.
+     */
+    private fun faTapBottomClose(gen: Int, label: String, back: Boolean = false): Boolean {
+        if (!faIsActive(gen)) return false
+        val pt = if (back) AutoMoveAccessibilityService.ptClosePoint(screenW.toFloat(), screenH.toFloat())
+        else AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
+        val name = if (back) "↩" else "X"
+        diag("FA", "6시 " + name + " 탭 (" + pt.x + "," + pt.y + ") · " + label)
+        val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+        if (!ok) faFinish(getString(R.string.crumbs_tap_failed))
+        return ok
     }
 
     // ---------------------------------------------------------------------
@@ -2836,19 +3090,31 @@ class OverlayService : Service() {
                     action("")
                     return@captureRegionNow
                 }
+                // v7.8: LD플레이어에서 10~13초 걸리던 전체 판별 OCR 을 위해 입력을 720 폭 이하로 줄인다
+                val rawW = bmp.width
+                val rawH = bmp.height
+                val ocrBmp = limitOcrWidth(bmp)
+                faLastOcrRawW = rawW
+                faLastOcrRawH = rawH
+                faLastOcrOutW = ocrBmp.width
+                faLastOcrOutH = ocrBmp.height
+                faLastOcrMs = 0L
+                val t0 = System.currentTimeMillis()
                 try {
-                    rec.process(InputImage.fromBitmap(bmp, 0))
+                    rec.process(InputImage.fromBitmap(ocrBmp, 0))
                         .addOnSuccessListener { result ->
+                            faLastOcrMs = System.currentTimeMillis() - t0
                             if (faIsActive(gen)) action(result.text)
                         }
                         .addOnFailureListener { e ->
+                            faLastOcrMs = System.currentTimeMillis() - t0
                             Log.w(TAG, "fa region ocr failed", e)
                             if (faIsActive(gen)) action("")
                         }
-                        .addOnCompleteListener { bmp.recycle() }
+                        .addOnCompleteListener { ocrBmp.recycle() }
                 } catch (t: Throwable) {
                     Log.w(TAG, "fa region ocr start failed", t)
-                    bmp.recycle()
+                    ocrBmp.recycle()
                     if (faIsActive(gen)) action("")
                 }
             }
@@ -2891,7 +3157,7 @@ class OverlayService : Service() {
     private fun faOnProbe(gen: Int, text: String) {
         if (!faIsActive(gen)) return
         val screen = CrumbsBotEngine.classifyScreen(text)
-        diag("FA", "판별 " + faState + " → " + screen + " · ocr=" + CrumbsBotEngine.sanitizeDiagSnippet(text))
+        diag("FA", "판별 " + faState + " → " + screen + " · " + faOcrInfo() + " · ocr=" + CrumbsBotEngine.sanitizeDiagSnippet(text))
         when (faState) {
             FaState.MAP_START -> faOnMapStart(gen, text, screen)
             FaState.SLOT_AFTER_TAP -> faOnSlotAfterTap(gen, text, screen)
@@ -2947,19 +3213,14 @@ class OverlayService : Service() {
 
     /** 아래 가운데 주황 X(닫기)를 탭한 뒤 지정한 상태로 전체 화면을 다시 본다. */
     private fun faCloseXThen(gen: Int, delayMs: Long, state: FaState) {
-        val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
-        if (!faTapPoint(pt, gen)) return
+        if (!faTapBottomClose(gen, "닫고 → " + state)) return
         faFullProbe(gen, delayMs, state)
     }
 
     /** X 로 닫고 잠깐 뒤 그 메시지로 바퀴를 끝낸다. */
     private fun faCloseXThenFinish(gen: Int, message: String) {
         if (!faIsActive(gen)) return
-        val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
-        if (!AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())) {
-            faFinish(getString(R.string.crumbs_tap_failed))
-            return
-        }
+        if (!faTapBottomClose(gen, "닫고 종료: " + message)) return
         faPost(gen, FA_AFTER_CLOSE_MS) { faFinish(message) }
     }
 
@@ -3113,7 +3374,57 @@ class OverlayService : Service() {
             Log.i(TAG, "full auto: tap slot " + slot + " (돈 아이콘 미감지 폴백) (" + pt.x + "," + pt.y + ")")
             diag("FA", "돈 아이콘 미감지 → " + slot + "번 슬롯 1회 탭 (" + pt.x.toInt() + "," + pt.y.toInt() + ")")
         }
-        faFullProbe(gen, FA_AFTER_TAP_MS, FaState.SLOT_AFTER_TAP)
+        // v7.8: OCR 로 화면을 확인하지 않고 바로 [돈 → 1.2초 → 보상 받기 → 1.2초 → 6시 X] 터치 사이클을 돌린다.
+        //   LD플레이어에서 SLOT_AFTER_TAP · PANEL_AFTER_COLLECT · PANEL_CLOSE_WAIT OCR 에만 30초 이상 걸리던 병목 제거.
+        faPost(gen, CRUMBS_CLAIM_SETTLE_MS) { faBlindCollectClaim(gen) }
+    }
+
+    /** v7.8: FA 수거 — 돈 아이콘 탭 뒤 1.2초. 픽셀로 패널을 확인하고 보상 받기 탭 (OCR 없음). */
+    private fun faBlindCollectClaim(gen: Int) {
+        if (!faIsActive(gen)) return
+        captureCrumbsMapState { state ->
+            if (!faIsActive(gen)) return@captureCrumbsMapState
+            if (state == CRUMBS_STATE_MAP) {
+                diag("FA", "수거: 돈 아이콘 탭 뒤 지도 그대로(열린 패널 없음) → 보상 받기·6시 X 생략하고 갱신/정찰 확인")
+                faRetries = 0
+                faAfterSlots(gen)
+                return@captureCrumbsMapState
+            }
+            val pt = AutoMoveAccessibilityService.portalActionPoint(screenW.toFloat(), screenH.toFloat())
+            diag("FA", "수거: 보상 받기 탭 (" + pt.x + "," + pt.y + ") · 패널 열림(픽셀)")
+            if (!faTapPoint(pt, gen)) return@captureCrumbsMapState
+            cntCollected++
+            faSetStatus("보상 받기 탭 · 6시 X 닫기")
+            faPost(gen, CRUMBS_CLAIM_TAP_GAP_MS) { faBlindCollectClose(gen) }
+        }
+    }
+
+    /** v7.8: FA 수거 — 보상(+60)이 뚰 뒤 6시 X 로 닫는다 (OCR 없음). */
+    private fun faBlindCollectClose(gen: Int) {
+        if (!faIsActive(gen)) return
+        if (!faTapBottomClose(gen, "수거: 보상 받기 뒤 6시 X")) return
+        faPost(gen, CRUMBS_CLOSE_RETRY_MS) { faBlindCollectCloseCheck(gen) }
+    }
+
+    /** v7.8: FA 수거 — 6시 X 뒤 0.8초. 픽셀로 아직 패널/팝업이 남았으면 6시 X 를 한 번 더 누른다. */
+    private fun faBlindCollectCloseCheck(gen: Int) {
+        if (!faIsActive(gen)) return
+        captureCrumbsMapState { state ->
+            if (!faIsActive(gen)) return@captureCrumbsMapState
+            if (state == CRUMBS_STATE_PANEL) {
+                if (!faTapBottomClose(gen, "수거: 6시 X 한 번 더 (팝업/패널 남음)")) return@captureCrumbsMapState
+                faPost(gen, CRUMBS_AFTER_CLOSE_MS) {
+                    if (!faIsActive(gen)) return@faPost
+                    diag("FA", "수거 완료: 돈→받기→6시 X 두 번 (수거 " + cntCollected + "곳) · 갱신/정찰 확인")
+                    faRetries = 0
+                    faAfterSlots(gen)
+                }
+            } else {
+                diag("FA", "수거 완료: 돈→받기→6시 X (수거 " + cntCollected + "곳 · 지도 확인)")
+                faRetries = 0
+                faAfterSlots(gen)
+            }
+        }
     }
 
     /** v7.5: 슬롯 1곳(돈 아이콘) 처리 후 다른 슬롯으로 넘기지 않고 바로 수거 완료 → 갱신/정찰 확인으로 간다. */
@@ -3177,8 +3488,7 @@ class OverlayService : Service() {
 
     /** X 를 눌러 팝업/패널을 닫은 뒤, 정말 지도로 돌아왔는지 확인하고 수거 완료로 간다. */
     private fun faCloseXThenNextSlot(gen: Int) {
-        val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
-        if (!faTapPoint(pt, gen)) return
+        if (!faTapBottomClose(gen, "팝업/패널 닫고 지도 확인")) return
         faRetries = 0
         faFullProbe(gen, FA_AFTER_CLOSE_MS, FaState.PANEL_CLOSE_WAIT)
     }
@@ -3222,6 +3532,11 @@ class OverlayService : Service() {
                 if (faRetries < 2) {
                     faRetries++
                     faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.PANEL_CLOSE_WAIT)
+                } else if (faRetries < 3) {
+                    // v7.8: 6시 X 를 두 번 눌러도 패널이 남아 있으면 같은 자리의 ↩(뒤로) 로 한 번 더 닫는다
+                    faRetries++
+                    if (!faTapBottomClose(gen, "닫기 재시도 (X 2회 뒤 " + screen + ")", back = true)) return
+                    faFullProbe(gen, FA_AFTER_CLOSE_MS, FaState.PANEL_CLOSE_WAIT)
                 } else {
                     faRetries = 0
                     faNextSlot(gen, FA_NEXT_SLOT_MS)
@@ -3402,8 +3717,16 @@ class OverlayService : Service() {
 
     private fun faOnPanelAfterCollect(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
         when (screen) {
-            CrumbsBotEngine.Screen.COLLECT_POPUP, CrumbsBotEngine.Screen.REWARD_POPUP -> faCloseXThenNextSlot(gen)
-            CrumbsBotEngine.Screen.PORTAL_PANEL -> faCloseXThenNextSlot(gen)
+            CrumbsBotEngine.Screen.COLLECT_POPUP, CrumbsBotEngine.Screen.REWARD_POPUP -> {
+                // v7.8: 보상 받은 뒤 보상 팝업은 6시 X 로 닫는다 (좌표는 faTapBottomClose 가 로그에 남김)
+                faSetStatus("보상 팝업 확인 · 6시 X 닫기")
+                faCloseXThenNextSlot(gen)
+            }
+            CrumbsBotEngine.Screen.PORTAL_PANEL -> {
+                // v7.8: "보상 받기" 뒤 "+60" 보상이 뜨고 포탈 상세 패널이 남으면 6시 X 로 닫는다
+                faSetStatus("보상 받기 완료 · 6시 X 닫기")
+                faCloseXThenNextSlot(gen)
+            }
             CrumbsBotEngine.Screen.MAP -> faNextSlot(gen, FA_NEXT_SLOT_MS)
             CrumbsBotEngine.Screen.OTHER -> {
                 if (faLooksLikeMapHud(text)) {
@@ -3520,6 +3843,14 @@ class OverlayService : Service() {
     private fun faOnUtilAutoModal(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
         when {
             screen == CrumbsBotEngine.Screen.AUTO_MODAL -> {
+                // v7.8: "모든 정찰 슬롯이 사용중입니다" 면 보내기를 눌러도 소용없다 → 6시 X 로 닫는다
+                if (CrumbsBotEngine.isAutoModalScoutBusy(text)) {
+                    diag("FA", "자동 진행 설정: 모든 정찰 슬롯 사용중 → 보내지 않고 6시 X 닫기")
+                    faSetStatus("정찰 슬롯 사용중 · 6시 X 닫기")
+                    faRetries = 0
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.UTIL_SCOUT_CLOSED)
+                    return
+                }
                 val pt = AutoMoveAccessibilityService.scoutSendPoint(screenW.toFloat(), screenH.toFloat())
                 if (!faTapPoint(pt, gen)) return
                 faRetries = 0
@@ -3805,7 +4136,7 @@ class OverlayService : Service() {
         return doubleArrayOf(lemon.toDouble() / total, dark.toDouble() / total)
     }
 
-    private fun scanBadgeCandidates(image: Image): List<FaBadge> {
+    private fun scanBadgeCandidates(image: Image, diagTag: String = "FA"): List<FaBadge> {
         val w = image.width
         val h = image.height
         if (w <= 0 || h <= 0) return emptyList()
@@ -4030,7 +4361,7 @@ class OverlayService : Service() {
         val summary = CrumbsBotEngine.describeBadgeScan(orangePx, blobs, out.size, rejects)
         faScanSummary = summary
         faScanReject = rejects.entries.joinToString(",") { it.key + "=" + it.value }
-        diag("FA", summary + " · 후보: " + (if (notes.isEmpty()) "없음" else notes.joinToString(" | ")))
+        diag(diagTag, summary + " · 후보: " + (if (notes.isEmpty()) "없음" else notes.joinToString(" | ")))
         // v7.4: 공격 우선(작은 배지 A)을 먼저, 갈색 다이아 알약(D)은 나중에. 같은 종류끼리는 글자가 큰(비트맵이 큰) 순서
         out.sortWith(compareBy<FaBadge> { it.kind }.thenByDescending { b -> if (b.bitmap != null) b.bitmap.width else 0 })
         return out.take(FA_BADGE_MAX_CANDIDATES)
@@ -4945,6 +5276,13 @@ class OverlayService : Service() {
     private fun faOnChainModal(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
         when {
             screen == CrumbsBotEngine.Screen.AUTO_MODAL -> {
+                // v7.8: 모든 정찰 슬롯 사용중 → 보내기 불가 → 6시 X 로 닫고 알바 배지 연계로
+                if (CrumbsBotEngine.isAutoModalScoutBusy(text)) {
+                    diag("FA", "연계: 자동 진행 설정 모든 정찰 슬롯 사용중 → 6시 X 닫기")
+                    faRetries = 0
+                    faCloseXThen(gen, FA_AFTER_CLOSE_MS, FaState.CHAIN_CLOSED)
+                    return
+                }
                 val pt = AutoMoveAccessibilityService.scoutSendPoint(screenW.toFloat(), screenH.toFloat())
                 if (!faTapPoint(pt, gen)) return
                 faRetries = 0
@@ -5184,6 +5522,8 @@ class OverlayService : Service() {
         if (!Prefs.isPartTimeAutoEnabled(prefs)) return
         if (!AutoMoveAccessibilityService.isRunning()) return
         val now = System.currentTimeMillis()
+        // v7.8: 정찰 진행 중 대기 중이면 다음 틱까지 기다린다 (불필요한 OCR·로그 반복 방지)
+        if (ptMapWaitUntil > now) return
         if (ptLastAttemptAt > 0L && now - ptLastAttemptAt < PT_INTERVAL_MS) return
         ptFromFaHandover = false
         startPartTimePass(false)
@@ -5218,6 +5558,10 @@ class OverlayService : Service() {
         ptManual = manual
         ptGen++
         val gen = ptGen
+        // v7.8: 수동 1회 테스트는 정찰 진행 중 대기도 무시하고 바로 확인한다
+        if (manual) ptMapWaitUntil = 0L
+        ptClearDiamonds()
+        ptScoutModalBusy = false
         ptRetries = 0
         ptPolls = 0
         ptTileTaps = 0
@@ -5252,6 +5596,7 @@ class OverlayService : Service() {
         ptRunning = false
         ptGen++
         ptState = PtState.IDLE
+        ptClearDiamonds()
         if (wasRunning) AutoMoveAccessibilityService.endSequence()
         ptLastAttemptAt = System.currentTimeMillis()
         val prev = try {
@@ -5277,6 +5622,7 @@ class OverlayService : Service() {
         AutoMoveAccessibilityService.endSequence()
         ptState = PtState.IDLE
         ptLastAttemptAt = System.currentTimeMillis()
+        ptClearDiamonds()
         try {
             Prefs.setPartTimeStatus(prefs, ptStatusLine(message))
         } catch (_: Throwable) {
@@ -5385,17 +5731,31 @@ class OverlayService : Service() {
             done("")
             return
         }
+        // v7.8: LD플레이어 OCR 지연 개선 — 720 폭 초과 비트맵은 줄여서 넣는다
+        val rawW = bmp.width
+        val rawH = bmp.height
+        val ocrBmp = limitOcrWidth(bmp)
+        ptLastOcrRawW = rawW
+        ptLastOcrRawH = rawH
+        ptLastOcrOutW = ocrBmp.width
+        ptLastOcrOutH = ocrBmp.height
+        ptLastOcrMs = 0L
+        val t0 = System.currentTimeMillis()
         try {
-            rec.process(InputImage.fromBitmap(bmp, 0))
-                .addOnSuccessListener { result -> if (ptIsActive(gen)) done(result.text) }
+            rec.process(InputImage.fromBitmap(ocrBmp, 0))
+                .addOnSuccessListener { result ->
+                    ptLastOcrMs = System.currentTimeMillis() - t0
+                    if (ptIsActive(gen)) done(result.text)
+                }
                 .addOnFailureListener { e ->
+                    ptLastOcrMs = System.currentTimeMillis() - t0
                     Log.w(TAG, "pt region ocr failed", e)
                     if (ptIsActive(gen)) done("")
                 }
-                .addOnCompleteListener { bmp.recycle() }
+                .addOnCompleteListener { ocrBmp.recycle() }
         } catch (t: Throwable) {
             Log.w(TAG, "pt region ocr start failed", t)
-            bmp.recycle()
+            ocrBmp.recycle()
             if (ptIsActive(gen)) done("")
         }
     }
@@ -5426,7 +5786,7 @@ class OverlayService : Service() {
         val screen = PartTimeBotEngine.classifyScreen(text)
         // v7.6: SELECT 화면 전체 OCR 글자를 보관한다 (머리글 박스 빈 글자일 때 요건 폴백 판독용)
         if (screen == PartTimeBotEngine.Screen.SELECT) ptSelectText = text
-        diag("PT", "판별 " + ptState + " → " + screen + " · ocr=" + CrumbsBotEngine.sanitizeDiagSnippet(text))
+        diag("PT", "판별 " + ptState + " → " + screen + " · " + ptOcrInfo() + " · ocr=" + CrumbsBotEngine.sanitizeDiagSnippet(text))
         when (ptState) {
             PtState.START -> ptOnStart(gen, text, screen)
             PtState.FILTER_WAIT -> ptOnFilterWait(gen, text, screen)
@@ -5438,6 +5798,7 @@ class OverlayService : Service() {
             PtState.SCOUT_OPEN -> ptOnScoutOpen(gen, text, screen)
             PtState.SCOUT_SEND -> ptOnScoutSend(gen, text, screen)
             PtState.SCOUT_CLOSED -> ptOnScoutClosed(gen, text, screen)
+            PtState.DIAMOND_WAIT -> ptOnDiamondWait(gen, text, screen)
             PtState.ERROR_RECOVER -> ptOnErrorRecover(gen, text, screen)
             else -> ptFinish("알 수 없는 상태")
         }
@@ -5487,7 +5848,12 @@ class OverlayService : Service() {
         }
     }
 
-    /** 의뢰 지도에 있을 때: 빈 정찰 슬롯이 있으면 Auto → 아르바이트 정찰 일괄 보내기 */
+    /**
+     * 의뢰 지도에 있을 때 (v7.8):
+     *  ① 지도에 "정찰 완료!" 갈색 다이아(아르바이트 배지)가 있으면 먼저 탭해서 아르바이트를 한다
+     *  ② 없고 빈 정찰 슬롯(정찰 현황 N/4, N<4)이 있으면 Auto → 아르바이트 정찰 일괄 보내기
+     *  ③ 정찰이 진행 중(4/4 · 모든 슬롯 사용중 · M:SS 타이머)이면 "정찰 진행 중"으로 안내하고 잠시 후 재확인
+     */
     private fun ptOnMapIdle(gen: Int) {
         if (!ptIsActive(gen)) return
         if (Prefs.isCrumbsFullAutoEnabled(prefs) || fullAutoRunning) {
@@ -5495,8 +5861,11 @@ class OverlayService : Service() {
             return
         }
         val now = System.currentTimeMillis()
-        if (ptLastScoutAt > 0L && now - ptLastScoutAt < PT_SCOUT_COOLDOWN_MS) {
-            ptFinish("의뢰 지도 · 잠시 대기")
+        if (ptMapWaitUntil > now) {
+            val leftMs = ptMapWaitUntil - now
+            val left = if (leftMs > 120000L) ((leftMs + 59999L) / 60000L).toString() + "분"
+            else ((leftMs + 999L) / 1000L).toString() + "초"
+            ptFinish("의뢰 지도 · " + (if (ptMapWaitMessage.isEmpty()) "대기" else ptMapWaitMessage) + " (" + left + " 뒤 재확인)")
             return
         }
         val w = screenW
@@ -5505,20 +5874,272 @@ class OverlayService : Service() {
         ptProbeRegion(gen, 0, mub[0], mub[1], mub[2], mub[3], 2) { text ->
             if (!ptIsActive(gen)) return@ptProbeRegion
             val scout = CrumbsBotEngine.parseScoutCount(text)
-            if (scout != null && scout < CRUMBS_MAX_SLOTS) {
-                val pt = AutoMoveAccessibilityService.crumbsAutoPoint(screenW.toFloat(), screenH.toFloat())
-                if (!ptTapPoint(pt, gen)) return@ptProbeRegion
-                ptSetStatus("자동 진행 설정 열기 (정찰 " + scout + "/" + CRUMBS_MAX_SLOTS + ")")
-                ptFullProbe(gen, 1000, PtState.SCOUT_OPEN)
-            } else {
-                ptFinish("의뢰 지도 · 정찰 슬롯 없음")
+            ptLastScout = scout
+            diag(
+                "PT",
+                "지도 util: 정찰=" + (scout ?: "?") + "/" + PartTimeBotEngine.SCOUT_SLOTS +
+                    " · ocr=" + CrumbsBotEngine.sanitizeDiagSnippet(text, 32)
+            )
+            ptScanMapDiamonds(gen, scout, text)
+        }
+    }
+
+    /** v7.8: 지도 전체를 훑어 갈색 다이아 + "정찰 완료!" 알약(아르바이트 배지) 후보를 찾는다 (작업 스레드). */
+    private fun ptScanMapDiamonds(gen: Int, scout: Int?, utilText: String) {
+        if (!ptIsActive(gen)) return
+        ptDiamondScout = scout
+        ptDiamondUtilText = utilText
+        val worker = workerHandler
+        if (worker == null) {
+            ptOnMapNoDiamond(gen, scout, utilText)
+            return
+        }
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            ptFinish("화면 크기 없음")
+            return
+        }
+        ptSetStatus("의뢰 지도 · 아르바이트 정찰 완료 배지 확인")
+        worker.post {
+            val found = ArrayList<FaBadge>()
+            var image: Image? = null
+            for (attempt in 0 until 8) {
+                if (!running) break
+                image = try {
+                    imageReader?.acquireLatestImage()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "pt badge acquire failed", t)
+                    null
+                }
+                if (image != null) break
+                try {
+                    Thread.sleep(100L)
+                } catch (_: InterruptedException) {
+                    break
+                }
             }
+            val img = image
+            if (img != null) {
+                try {
+                    found.addAll(scanBadgeCandidates(img, "PT"))
+                } catch (t: Throwable) {
+                    Log.w(TAG, "pt badge scan failed", t)
+                } finally {
+                    try {
+                        img.close()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            mainHandler.post {
+                if (!ptIsActive(gen)) {
+                    for (b in found) {
+                        try {
+                            b.bitmap?.recycle()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    return@post
+                }
+                val diamonds = found.count { it.kind == CrumbsBotEngine.BADGE_KIND_DIAMOND && !it.ownPin }
+                diag("PT", "지도 배지 스캔: 후보 " + found.size + "개 · 알바 다이아 " + diamonds + "개 · " + faScanSummary)
+                if (diamonds > 0) {
+                    ptDiamondCandidates = found
+                    ptDiamondIndex = 0
+                    ptTryNextDiamond(gen)
+                } else {
+                    for (b in found) {
+                        try {
+                            b.bitmap?.recycle()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    ptOnMapNoDiamond(gen, scout, utilText)
+                }
+            }
+        }
+    }
+
+    /** v7.8: 아르바이트 배지 후보를 하나씩 OCR → "정찰 완료!" 이면 탭한다. */
+    private fun ptTryNextDiamond(gen: Int) {
+        if (!ptIsActive(gen)) {
+            ptClearDiamonds()
+            return
+        }
+        while (ptDiamondIndex < ptDiamondCandidates.size) {
+            val cand = ptDiamondCandidates[ptDiamondIndex]
+            ptDiamondIndex++
+            if (cand.kind != CrumbsBotEngine.BADGE_KIND_DIAMOND || cand.ownPin) {
+                try {
+                    cand.bitmap?.recycle()
+                } catch (_: Throwable) {
+                }
+                continue
+            }
+            val bmp = cand.bitmap ?: continue
+            val rec = recognizer
+            if (rec == null) {
+                bmp.recycle()
+                ptFinish("OCR 준비 안 됨")
+                return
+            }
+            ptSetStatus("아르바이트 정찰 완료 배지 확인 " + ptDiamondIndex + "/" + ptDiamondCandidates.size)
+            val t0 = System.currentTimeMillis()
+            try {
+                rec.process(InputImage.fromBitmap(bmp, 0))
+                    .addOnSuccessListener { result ->
+                        ptLastOcrMs = System.currentTimeMillis() - t0
+                        if (ptIsActive(gen)) ptOnDiamondOcr(gen, cand, result.text)
+                    }
+                    .addOnFailureListener { e ->
+                        ptLastOcrMs = System.currentTimeMillis() - t0
+                        Log.w(TAG, "pt badge ocr failed", e)
+                        if (ptIsActive(gen)) ptPost(gen, 120) { ptTryNextDiamond(gen) }
+                    }
+                    .addOnCompleteListener { bmp.recycle() }
+            } catch (t: Throwable) {
+                Log.w(TAG, "pt badge ocr start failed", t)
+                bmp.recycle()
+                ptPost(gen, 120) { ptTryNextDiamond(gen) }
+            }
+            return
+        }
+        ptClearDiamonds()
+        ptOnMapNoDiamond(gen, ptDiamondScout, ptDiamondUtilText)
+    }
+
+    private fun ptOnDiamondOcr(gen: Int, cand: FaBadge, text: String) {
+        if (!ptIsActive(gen)) return
+        val snippet = CrumbsBotEngine.sanitizeDiagSnippet(text, 20)
+        val attackable = CrumbsBotEngine.isAttackableBadgeText(text)
+        val scoutDone = CrumbsBotEngine.isScoutDoneBadgeText(text)
+        if (text.isBlank() || !scoutDone || attackable) {
+            diag(
+                "PT", "알바 배지 " + ptDiamondIndex + "/" + ptDiamondCandidates.size +
+                    " '" + snippet + "' → 아르바이트 배지 아님 · 스킵"
+            )
+            ptPost(gen, 120) { ptTryNextDiamond(gen) }
+            return
+        }
+        ptDiamondPoint = Point(cand.cx, cand.cy)
+        ptDiamondPhase = 0
+        val ok = AutoMoveAccessibilityService.tap(cand.cx.toFloat(), cand.cy.toFloat())
+        if (!ok) {
+            ptFinish(getString(R.string.crumbs_tap_failed))
+            return
+        }
+        diag(
+            "PT", "알바 배지 탭 (" + cand.cx + "," + cand.cy + ") '" + snippet +
+                "' · 말풍선 중심 · " + FA_CHAIN_WAIT_MS + "ms 대기"
+        )
+        ptSetStatus("아르바이트 정찰 완료 배지 탭 (" + cand.cx + "," + cand.cy + ")")
+        ptFullProbe(gen, FA_CHAIN_WAIT_MS, PtState.DIAMOND_WAIT)
+    }
+
+    /** v7.8: 아르바이트 배지를 탭한 뒤 — POSTER 등이 열렸으면 아르바이트 흐름으로, 지도 그대로면 왼쪽 갈색 다이아 탭. */
+    private fun ptOnDiamondWait(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
+        if (!ptIsActive(gen)) return
+        if (isPartTimeFlowScreen(screen)) {
+            // 말풍선 OCR 로 한 번 더 확인 — 광고 포스터가 열렸다 → 기존 아르바이트 흐름으로
+            ptDiamondPoint = null
+            ptClearDiamonds()
+            ptRetries = 0
+            ptOnStart(gen, text, screen)
+            return
+        }
+        when {
+            screen == PartTimeBotEngine.Screen.MAP -> {
+                val pt = ptDiamondPoint
+                if (ptDiamondPhase == 0 && pt != null) {
+                    // v7.5 와 같은 규칙: 말풍선 중심을 1.8초 봐도 안 열리면 왼쪽 갈색 다이아(알약 중심 −0.085W)를 한 번 더 탭
+                    ptDiamondPhase = 1
+                    val dx = (FA_CHAIN_DIAMOND_DX * screenW).toInt()
+                    val dp = Point(pt.x - dx, pt.y)
+                    val ok = AutoMoveAccessibilityService.tap(dp.x.toFloat(), dp.y.toFloat())
+                    if (!ok) {
+                        ptFinish(getString(R.string.crumbs_tap_failed))
+                        return
+                    }
+                    diag("PT", "알바 배지 왼쪽 갈색 다이아 탭 (" + dp.x + "," + dp.y + ") · " + FA_CHAIN_WAIT_MS + "ms 대기")
+                    ptFullProbe(gen, FA_CHAIN_WAIT_MS, PtState.DIAMOND_WAIT)
+                } else {
+                    ptRetries = 0
+                    ptPost(gen, 150) { ptTryNextDiamond(gen) }
+                }
+            }
+            ptRetries < 1 -> {
+                ptRetries++
+                ptFullProbe(gen, FA_CHAIN_WAIT_MS, PtState.DIAMOND_WAIT)
+            }
+            else -> {
+                ptRetries = 0
+                ptPost(gen, 150) { ptTryNextDiamond(gen) }
+            }
+        }
+    }
+
+    /** v7.8: 아르바이트 배지 후보 정리 (남은 비트맵 재활용). */
+    private fun ptClearDiamonds() {
+        for (i in ptDiamondIndex until ptDiamondCandidates.size) {
+            try {
+                ptDiamondCandidates[i].bitmap?.recycle()
+            } catch (_: Throwable) {
+            }
+        }
+        ptDiamondCandidates = emptyList()
+        ptDiamondIndex = 0
+        ptDiamondPoint = null
+        ptDiamondPhase = 0
+    }
+
+    /** v7.8: 완료된 아르바이트 배지가 없을 때 — 정찰 보내기 / 정찰 진행 중 대기 / 잠시 뒤 재확인 */
+    private fun ptOnMapNoDiamond(gen: Int, scout: Int?, utilText: String) {
+        if (!ptIsActive(gen)) return
+        val busy = CrumbsBotEngine.hasScoutInProgressHint(utilText)
+        val waitMin = (PT_SCOUT_RECHECK_MS / 60000).coerceAtLeast(1)
+        when (PartTimeBotEngine.planMapAction(scout, 0, busy)) {
+            PartTimeBotEngine.MapAction.SEND_SCOUTS -> {
+                val pt = AutoMoveAccessibilityService.crumbsAutoPoint(screenW.toFloat(), screenH.toFloat())
+                if (!ptTapPoint(pt, gen)) return
+                ptSetStatus("자동 진행 설정 열기 (정찰 " + scout + "/" + PartTimeBotEngine.SCOUT_SLOTS + ")")
+                ptFullProbe(gen, 1000, PtState.SCOUT_OPEN)
+            }
+            PartTimeBotEngine.MapAction.WAIT_SCOUTING -> {
+                ptMapWaitUntil = System.currentTimeMillis() + PT_SCOUT_RECHECK_MS
+                ptMapWaitMessage = "정찰 진행 중"
+                val n = if (scout != null) "정찰 " + scout + "/" + PartTimeBotEngine.SCOUT_SLOTS + " · " else ""
+                diag("PT", "정찰 진행 중 (" + n + "아르바이트 배지 0개) → " + waitMin + "분 뒤 재확인")
+                ptSetStatus("정찰 진행 중 (" + n + waitMin + "분 뒤 재확인)")
+                ptFinish("의뢰 지도 · 정찰 진행 중 (" + n + waitMin + "분 뒤 재확인)")
+            }
+            PartTimeBotEngine.MapAction.CHECK_AGAIN -> {
+                ptMapWaitUntil = System.currentTimeMillis() + PT_MAP_UNKNOWN_RECHECK_MS
+                ptMapWaitMessage = "정찰 현황 확인 대기"
+                val waitSec = (PT_MAP_UNKNOWN_RECHECK_MS / 1000).coerceAtLeast(1)
+                diag("PT", "정찰 현황 판독 불가 · 아르바이트 배지 0개 → " + waitSec + "초 뒤 재확인")
+                ptFinish("의뢰 지도 · 정찰 현황 확인 대기 (" + waitSec + "초 뒤 재확인)")
+            }
+            else -> ptFinish("의뢰 지도 · 대기")
         }
     }
 
     private fun ptOnScoutOpen(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
         when {
             CrumbsBotEngine.classifyScreen(text) == CrumbsBotEngine.Screen.AUTO_MODAL -> {
+                // v7.8: "모든 정찰 슬롯이 사용중입니다" → 보내기를 눌러도 소용없다 → 6시 X 로 닫고 정찰 진행 중 대기
+                if (CrumbsBotEngine.isAutoModalScoutBusy(text)) {
+                    diag(
+                        "PT",
+                        "자동 진행 설정: 모든 정찰 슬롯 사용중 → 보내지 않고 6시 X 닫기 · ocr=" +
+                            CrumbsBotEngine.sanitizeDiagSnippet(text, 28)
+                    )
+                    ptScoutModalBusy = true
+                    ptSetStatus("정찰 슬롯 사용중 · 6시 X 닫기")
+                    ptCloseModalThenScoutDone(gen)
+                    return
+                }
+                ptScoutModalBusy = false
                 val pt = AutoMoveAccessibilityService.scoutSendPoint(screenW.toFloat(), screenH.toFloat())
                 if (!ptTapPoint(pt, gen)) return
                 ptSetStatus("아르바이트 정찰 일괄 보내기 탭")
@@ -5537,13 +6158,14 @@ class OverlayService : Service() {
         when {
             CrumbsBotEngine.classifyScreen(text) == CrumbsBotEngine.Screen.AUTO_MODAL -> {
                 // 정찰을 보낸 뒤 모달이 그대로면 X 로 닫는다
-                val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
-                if (!ptTapPoint(pt, gen)) return
-                ptFullProbe(gen, 700, PtState.SCOUT_CLOSED)
+                ptCloseModalThenScoutDone(gen)
             }
             screen == PartTimeBotEngine.Screen.MAP -> {
                 ptLastScoutAt = System.currentTimeMillis()
-                ptFinish("아르바이트 정찰 일괄 보냄")
+                // v7.8: 방금 정찰을 보냈으면 타이머가 끝날 때까지 잠시 후 재확인
+                ptMapWaitUntil = System.currentTimeMillis() + PT_SCOUT_RECHECK_MS
+                ptMapWaitMessage = "정찰 진행 중"
+                ptFinish("아르바이트 정찰 일괄 보냄 (" + (PT_SCOUT_RECHECK_MS / 60000).coerceAtLeast(1) + "분 뒤 정찰 완료 확인)")
             }
             ptRetries < 1 -> {
                 ptRetries++
@@ -5555,6 +6177,7 @@ class OverlayService : Service() {
 
     private fun ptCloseModalThenScoutDone(gen: Int) {
         val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
+        diag("PT", "6시 X 탭 (" + pt.x + "," + pt.y + ") · 자동 진행 설정 닫기")
         if (!ptTapPoint(pt, gen)) return
         ptFullProbe(gen, 700, PtState.SCOUT_CLOSED)
     }
@@ -5562,13 +6185,19 @@ class OverlayService : Service() {
     private fun ptOnScoutClosed(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
         if (CrumbsBotEngine.classifyScreen(text) == CrumbsBotEngine.Screen.AUTO_MODAL && ptRetries < 1) {
             ptRetries++
-            val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
-            if (!ptTapPoint(pt, gen)) return
-            ptFullProbe(gen, 700, PtState.SCOUT_CLOSED)
+            ptCloseModalThenScoutDone(gen)
             return
         }
         ptLastScoutAt = System.currentTimeMillis()
-        ptFinish("아르바이트 정찰 일괄 보냄")
+        ptMapWaitUntil = System.currentTimeMillis() + PT_SCOUT_RECHECK_MS
+        ptMapWaitMessage = "정찰 진행 중"
+        val waitMin = (PT_SCOUT_RECHECK_MS / 60000).coerceAtLeast(1)
+        if (ptScoutModalBusy) {
+            ptScoutModalBusy = false
+            ptFinish("의뢰 지도 · 정찰 진행 중 (모든 슬롯 사용중 · " + waitMin + "분 뒤 재확인)")
+        } else {
+            ptFinish("아르바이트 정찰 일괄 보냄 · 정찰 진행 중 (" + waitMin + "분 뒤 재확인)")
+        }
     }
 
     // ---- 동행 쿠키 화면 읽기 (자격 요건 머리글 + 수퍼 클리어 확률 + 요건 줄) ----

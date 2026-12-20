@@ -572,6 +572,46 @@
 
 ---
 
+## 3-16. v7.8 — 쟁탈전 보상 받은 뒤 `6시 X` 닫기 · 아르바이트 배지 우선 · `정찰 진행 중` 구분 · LD플레이어 OCR 속도
+
+- **① 보상 받은 뒤 6시(아래 가운데) X 닫기**
+  - `보상 받기` 로 보너스(`+60` 등)를 받은 뒤 뜨는 보상 팝업 · 포탈 상세 패널을 **아래 가운데 주황 X** 로 닫아요.
+  - 닫기 탭을 할 때마다 진단 로그에 `6시 X 탭 (536,2239) · 보상 받기 완료 · 6시 X 닫기` 처럼 **정확한 좌표**를 남겨요.
+  - X 를 두 번 눌러도 패널이 남아 있으면 같은 자리의 `↩`(뒤로)로 한 번 더 닫고, 그래도 남으면 다음 단계로 넘어가요.
+  - 자동 진행 설정 모달이 `모든 정찰 슬롯이 사용중입니다` 상태면 보내기를 누르지 않고 `6시 X` 로 닫아요. (LD플레이어 실기기 스크린샷 실측: X 중심 = 화면 폭의 0.4968W · 아래에서 0.0823W → 1080×2316 에서 `(537, 2227)`)
+- **② 아르바이트: 완료된 갈색 다이아(`정찰 완료!`)를 먼저 탭 · `정찰 진행 중` 구분**
+  - 의뢰 지도에 있으면 **지도 전체를 픽셀 스캔**해서 갈색 다이아 + 주황 `정찰 완료!` 알약을 찾아요. 찾으면 말풍선 중심 → 안 열리면 왼쪽 갈색 다이아(알약 중심 −0.085W) 순서로 탭하고, 열린 아르바이트 화면을 기존 흐름(동행쿠키 고르기 → 요건 → 시작 → CLEAR)으로 이어서 진행해요.
+  - 완료된 배지가 없고 `정찰 현황` 이 4/4 거나 지도에 남은 시간 타이머(`9:44` 같은 `M:SS`) · `사용중` 표시가 있으면, 이제 `정찰 슬롯 없음` 이 아니라 **`의뢰 지도 · 정찰 진행 중 (정찰 4/4 · 3분 뒤 재확인)`** 으로 안내하고 **3분 20초마다 다시 확인**해요. (기다리는 동안에는 OCR 도 돌리지 않아요)
+  - 정찰 현황을 못 읽으면 60초 뒤 다시 확인해요(`의뢰 지도 · 정찰 현황 확인 대기`).
+  - 빈 슬롯(0~3/4)이 있고 완료 배지가 없을 때만 Auto → `아르바이트 정찰 일괄 보내기` 를 해요.
+- **③ LD플레이어 OCR 속도 개선 + 알약 글자 오염 제거**
+  - OCR 에 넣는 판별 이미지를 가로 **720px 이하로 축소**(`OCR_MAX_WIDTH 720` · 1080×2316 기준 `1037x2235 → 720x1552`)해서 ML Kit 입력 픽셀을 절반으로 줄였어요. (작은 박스 2배 확대 OCR 은 그대로)
+  - 매 판별 로그에 `OCR 1037x2235→720x1552 4200ms` 처럼 **입력 크기와 걸린 시간**을 남겨요.
+  - 캡처하는 동안 **접힌 알약까지 잠깐 숨겨** `이면 단계 인식 중... x` 글자가 OCR 에 섞이지 않고, 상단 `부스러기 쟁탈전 / 의뢰 지도` 제목도 가리지 않아요.
+  - `모든 정찰 슬롯이 사용중입니다` 모달도 화면 분류가 `AUTO_MODAL` 로 알아봐요.
+
+- **④ 쟁탈전 수거 = 1분마다 `돈 → 보상 받기 → 6시 X` 만 누르는 단순 터치 (OCR 없음)**
+  - `쟁탈전 수거` 스위치를 켜면 이제 **화면 글자를 읽지 않고(ML Kit OCR 0회)** 1분마다 아래 5동작만 해요. (LD플레이어에서 OCR 한 번에 10~13초 걸리는 병목을 아예 없앴어요)
+    1. 의뢰 지도인지 **픽셀 색만으로** 빠르게 확인 (지도 가운데 아래가 밝은 베이지 = 지도 · 어두운 청록 = 패널/팝업 · 아니면 터치 건너뜀)
+    2. 돈 아이콘(초록 지폐·금색 동전)을 픽셀로 찾아 1번 탭 (못 찾으면 1번 포탈 자리 탭) → `[COL] 돈 아이콘 탭: 슬롯 N (x,y)`
+    3. **1.2초 뒤** `보상 받기` 버튼(0.498W, 아래 0.444W) 탭 → `[COL] 보상 받기 탭 (x,y)`
+    4. **1.2초 뒤** 아래 가운데 **6시 X**(0.496W, 아래 0.0712W) 탭 → `[COL] 6시 X 탭 (x,y)`
+    5. **0.8초 뒤** 픽셀로 아직 패널/팝업이 남아 있으면 6시 X 를 **한 번 더** 탭 → `[COL] 1분 수거 터치 완료 (돈→받기→6시X)`
+  - 돈 아이콘 탭 뒤 패널이 안 열렸으면(지도 그대로) 보상이 없는 것이라 `보상 받기`·`6시 X` 를 누르지 않고 `수거할 보상 없음` 으로 끝나요. (맨 지도에서 6시 X 를 잘못 누르지 않도록 픽셀 확인)
+  - 기본 수거 간격이 **1분**으로 바뀌었어요 (`수거 간격` 선택: 1 / 5 / 10 / 20 / 30 / 60분 · 예전 설치에 저장돼 있던 10·30분 값은 한 번만 1분으로 맞춰요). 오버레이에도 `· 1분마다` 로 보여요. 5초 틱으로 확인하므로 1분~1분 5초 안에 실행돼요.
+  - **`밤새 풀자동(FA)` 의 수거도 같은 터치 사이클로 바뀌었어요**: 돈 아이콘 탭 → 1.2초 → `보상 받기` → 1.2초 → `6시 X` → 0.8초 → 남았으면 한 번 더 → 바로 갱신/정찰 확인으로 이어가요. (예전에는 `SLOT_AFTER_TAP` · `PANEL_AFTER_COLLECT` · `PANEL_CLOSE_WAIT` OCR 에만 30초 이상 걸렸어요)
+  - 진단 로그는 `[COL]`(수거)로 남아요: `[COL] 1분 수거 터치 완료 (돈→받기→6시X)`.
+
+### 어떻게 동작하나요?
+- `CrumbsBotEngine`: `isAutoModalScoutBusy` · `hasScoutInProgressHint`(사용중 · `M:SS` 타이머, `17:55:18` 같은 시:분:초는 제외) · `classifyScreen` 의 `모든정찰슬롯`/`정찰슬롯이사용중`/`사용중입니다`
+- `Prefs`: `DEFAULT_CRUMBS_INTERVAL_MIN 1` · `CRUMBS_INTERVAL_CHOICES (1,5,10,20,30,60)` · `KEY_CRUMBS_INTERVAL_V2` · `migrateCrumbsIntervalV2` · `crumbsIntervalMin`(1분 기본 · 한 번만 1분으로 이전)
+- `OverlayService`: `CRUMBS_CLAIM_SETTLE_MS 1200` · `CRUMBS_CLAIM_TAP_GAP_MS 1200` · `CRUMBS_CLOSE_RETRY_MS 800` · `CRUMBS_TICK_MS 5000` · `crumbsMapPixelState`/`captureCrumbsMapState`(픽셀 지도/패널 판정) · `crumbsStepClaim`/`crumbsStepClose`/`crumbsStepCloseCheck`/`crumbsBlindDone` · `faBlindCollectClaim`/`faBlindCollectClose`/`faBlindCollectCloseCheck` · `faTapSlotAt` → 터치 사이클
+- `PartTimeBotEngine`: `SCOUT_SLOTS 4` · `MapAction(OPEN_PARTTIME · SEND_SCOUTS · WAIT_SCOUTING · CHECK_AGAIN)` · `planMapAction(scout, readyPartTime, busyHint)`
+- `OverlayService`: `OCR_MAX_WIDTH 720` · `limitOcrWidth` · `faOcrInfo`/`ptOcrInfo` · `faTapBottomClose` · `FaState.PANEL_CLOSE_WAIT` ↩ 폴백 · `PtState.DIAMOND_WAIT` · `ptScanMapDiamonds`/`ptTryNextDiamond`/`ptOnDiamondOcr`/`ptOnDiamondWait`/`ptClearDiamonds`/`ptOnMapNoDiamond` · `ptMapWaitUntil`/`ptScoutModalBusy` · `PT_SCOUT_RECHECK_MS`(10분 ÷ 3 = 3분 20초) · `PT_MAP_UNKNOWN_RECHECK_MS 60초` · `scanBadgeCandidates(image, diagTag)` · `setOverlayCaptureHidden` 알약까지 숨김
+- 단위 테스트 15개 추가 (`CrumbsBotEngineTest` 9 · `PartTimeBotEngineTest` 6) → 총 735개
+
+---
+
 ## 4. 잘 안 될 때
 
 | 증상 | 해결 |
@@ -669,6 +709,7 @@
   - 실측(종료 구간 4fps 320×687 `e_03`~`e_06` · 로비 420×902 `f_01`/`e_10`): 도전하기! 주황 버튼 중심 (0.4964W, 아래 0.2667W), 크기 0.302×0.105W / 결과 X 버튼 x 137..180px(0.428..0.566W) · y 646..686, 노란 X 중심 아래 0.044~0.079W → 0.0712W 탭이 버튼 안 / OCR 박스는 기존 전체 판별(FA_PROBE 0.02~0.98W · 0.05W~아래 0.025W)이 제목·부제·버튼·BATTLE OVER! 를 모두 덮음
   - 카드 구성: `cardGuildRaid` — `switchGuildRaidAuto` + `tvGuildRaidStatus`(최근 상태 · 완료 횟수) + `btnGuildRaidStop` + 시작 위치 안내(입장 화면 / BATTLE OVER! 화면) · 오버레이 `토벌전: ON/OFF` + `최근 토벌전: ...`
 - v7.7 토벌기록목록·권한3단계: `GuildRaidBotEngine.ScoreEntry` · `HISTORY_MAX 200` · `nextMinScore` · `parseHistory`/`encodeHistory`/`appendHistory` · `formatTimeHHmm` · `formatHistoryText` · `formatStatsCopyText` · `Prefs.KEY_GUILD_RAID_SCORE_MIN`/`KEY_GUILD_RAID_SCORE_HISTORY` · `recordGuildRaidScore` · `clearGuildRaidStats` · `MainActivity` `onResume` · `cardPermissionSteps`(1단계 다른 앱 위에 표시 → 2단계 제한된 설정 허용 `btnStep2Details` → 3단계 접근성 `btnAccessibility`) · `svGuildRaidHistory`/`tvGuildRaidHistory` · `btnGuildRaidCopyStats` (`verify.py` 20장(v7.7) 블록 + Kotlin 단위 테스트 21개 추가)
+- v7.8 6시X·알바배지·정찰진행중·LD속도: `CrumbsBotEngine.isAutoModalScoutBusy` · `hasScoutInProgressHint` · `classifyScreen` 사용중입니다 → AUTO_MODAL · `PartTimeBotEngine.SCOUT_SLOTS 4` / `MapAction` / `planMapAction` · `OverlayService` `OCR_MAX_WIDTH 720` · `limitOcrWidth` · `faOcrInfo`/`ptOcrInfo` · `faTapBottomClose`(6시 X 좌표 진단 로그) · `PANEL_CLOSE_WAIT` ↩ 폴백 · `PtState.DIAMOND_WAIT` · `ptScanMapDiamonds`/`ptTryNextDiamond`/`ptOnDiamondOcr`/`ptOnDiamondWait`/`ptClearDiamonds`/`ptOnMapNoDiamond` · `ptMapWaitUntil`/`ptScoutModalBusy` · `PT_SCOUT_RECHECK_MS` · `PT_MAP_UNKNOWN_RECHECK_MS` · `scanBadgeCandidates(image, diagTag)` · `setOverlayCaptureHidden` 알약까지 숨김 · **쟁탈전 수거 1분 블라인드 터치(OCR 없음: 돈→보상 받기→6시 X, `crumbsMapPixelState`, `CRUMBS_CLAIM_SETTLE_MS 1200`, `CRUMBS_CLOSE_RETRY_MS 800`, `Prefs.DEFAULT_CRUMBS_INTERVAL_MIN 1`, `CRUMBS_INTERVAL_CHOICES (1,5,10,20,30,60)`, `migrateCrumbsIntervalV2`, `CRUMBS_TICK_MS 5000`, FA 도 `faBlindCollectClaim`/`faBlindCollectClose`/`faBlindCollectCloseCheck`)** — `verify.py` 21장(v7.8) 블록 + Kotlin 단위 테스트 15개 추가
 - v7.6 토벌점수·알바자격·오류복귀·다이아보호: `GuildRaidBotEngine.parseResultScore`(큰 콤마 정수 · OCR 0/1 보정) · `averageScore` / `formatStatsSummary` · `Prefs.KEY_GUILD_RAID_SCORE_*`(영구 누적 · `resetGuildRaidScoreStats` 는 `기록 초기화` 버튼만) · `PartTimeBotEngine.parseRequirementLines`(SELECT 전체 OCR 폴백 · 머리글 1줄일 때 0.637~0.665W 로 내려오는 `ptHeaderBox` 보정) · `ptErrorRecover`(하단 주황 ↩/시스템 뒤로가기 최대 2회 → 의뢰 지도 · `FA_CHAIN_FAIL_COOLDOWN_MS 30000`) · `CrumbsBotEngine.isOwnMiningPin`(핀 영역 노랑/흑색 비율) · `hasDiamondCostWarning` / `hasDiamondConfirmPopup` / `PrepAction.TICKET_UNREAD` / `PrepAction.DIAMOND_GUARD`(티켓 0/10 · 미판독 · 다이아 문구 → 절대 공격 안 함)
 - v7.5 일괄수거·PREP·정찰·알바 완전수정: `CrumbsBotEngine.parseScoutCount`(`/` 빠진 `O4`·`04`·`I4`·`14`~`44`, 단독 `O` → 0 · `(?<!\d)` 가드) · `parseAccumulatedHours`(`N시간 M분 누적`) · `parseTickets`(`50/50` 건너뜀) · `parsePrepPanel`/`PrepInfo`/`decidePrep`/`PrepAction` · `isMoneyBankPixel`/`isMoneyGoldPixel`/`moneyMinPixels` · `classifyScreen` 급지·여유 MAP · `PartTimeBotEngine` POSTER `한정판굿즈`·`의로L용` · `OverlayService` `faTapSlotAt`/`scanMoneySlot`/`MoneyPoint` (돈 아이콘 1회 탭) · `FA_HOURS_*`(x 0.60~0.97W · 아래 1.11~0.985W) · `FA_ENEMY_*`(0.83~0.76) · `FA_MY_*`(0.46~0.395) · `FA_TICKET_*`(0.325~0.235) · `FA_PREP_PANEL_*`(1.13~0.18) · `FA_SCOUT_*`(0~0.34W · 0.302~0.221) · `FA_CHAIN_DIAMOND_DX 0.085` · `FA_CHAIN_WAIT_MS 1800` · `MONEY_BAND_*`(0.35~0.25W) · `raw prep …` 진단 로그 — `verify.py` 18장(v7.5) 블록 + Kotlin 단위 테스트 25개 추가(`run_engine_tests.sh`)
 - 기기 화면 비율 프로필 (v7): `ScreenProfile.kt` (순수 Kotlin) — `ScreenProfile.resolve(선택, w, h)` (긴 변/짧은 변 < 1.85 → 태블릿) · `TabletGeometry` (갤탭 S7 FE 1280×2048 실측 상수 · 탭 · OCR 박스) — `verify.py` 13장(v7) 블록 + Kotlin 단위 테스트 `app/src/test/java/.../ScreenProfileTest.kt`(55개, `scratch/crumble-overlay/run_engine_tests.sh`)

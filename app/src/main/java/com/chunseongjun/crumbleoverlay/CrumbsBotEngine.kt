@@ -69,7 +69,12 @@ object CrumbsBotEngine {
         ) return Screen.CONFIRM_POPUP
         if (flat.contains("보상획득")) return Screen.REWARD_POPUP
         if (flat.contains("채굴성공")) return Screen.COLLECT_POPUP
-        if (flat.contains("자동진행설정") || flat.contains("아르바이트정찰") || flat.contains("알바정찰")) {
+        // v7.8: 실기기 LD플레이어 스크린샷(2026-12-20 22:57) — 정찰을 막 보낸 뒤(정찰 4/4) 자동 진행 설정 모달에
+        //   "모든 정찰 슬롯이 사용중입니다. 정찰이 끝나면 다시 보낼 수 있어요." 만 크게 보인다.
+        //   제목 글자를 놓쳐도 '사용중입니다' 문구로 AUTO_MODAL 임을 알아본다.
+        if (flat.contains("자동진행설정") || flat.contains("아르바이트정찰") || flat.contains("알바정찰") ||
+            flat.contains("모든정찰슬롯") || flat.contains("정찰슬롯이사용중") || flat.contains("사용중입니다")
+        ) {
             return Screen.AUTO_MODAL
         }
         if (flat.contains("공격하기") || flat.contains("공격성공보상") || flat.contains("누적보상")) {
@@ -406,6 +411,33 @@ object CrumbsBotEngine {
         if (flat.contains("점령") || flat.contains("정령")) return false
         if (flat.contains("정찰")) return true
         return flat.contains("완료")
+    }
+
+    /**
+     * v7.8: 자동 진행 설정 모달이 "모든 정찰 슬롯이 사용중입니다" 상태인가?
+     *  - LD플레이어 실기기 스크린샷(2026-12-20 22:57): 정찰 4/4 를 막 보낸 직후 모달 양쪽 칸에
+     *    "모든 정찰 슬롯이 사용중입니다. 정찰이 끝나면 다시 보낼 수 있어요." 가 뜨고 보내기 버튼이 비활성.
+     *  - 이 상태에서 보내기를 눌러도 아무 일도 없으므로 6시 X 로 닫고 "정찰 진행 중"으로 기다린다.
+     */
+    fun isAutoModalScoutBusy(text: String): Boolean {
+        val flat = flatten(text)
+        if (flat.isEmpty()) return false
+        if (flat.contains("모든정찰슬롯이사용중")) return true
+        if (flat.contains("정찰슬롯이사용중")) return true
+        if (flat.contains("정찰이끝나면") && flat.contains("사용중")) return true
+        return flat.contains("사용중입니다") && flat.contains("정찰")
+    }
+
+    /**
+     * v7.8: 지도 OCR 글자에 "정찰 진행 중" 표시(사용중 · 남은 시간 M:SS 타이머)가 있는가?
+     *  - 실기기 LD플레이어 스크린샷(22:57): 지도 위 갈색 다이아 4곳에 초록색 "⏱ 9:44 · 6:12 · 5:25 · 5:0x" 알약.
+     *  - "17:55:18" 같은 시:분:초 표시는 M:SS 타이머로 보지 않는다.
+     */
+    fun hasScoutInProgressHint(text: String): Boolean {
+        if (text.isBlank()) return false
+        val flat = flatten(text)
+        if (flat.contains("사용중") || flat.contains("정찰중")) return true
+        return Regex("(?<![0-9:])([0-9]{1,2}):([0-9]{1,2})(?![0-9:])").containsMatchIn(text)
     }
 
     // ---------------------------------------------------------------------

@@ -285,6 +285,22 @@ fun main() {
     t("parseHeader v7.6: 전체 OCR 에 '자격 요건 0/1' + '방어형 쿠키 포함' → 머리글 0/1",
         E.parseHeader("동행 쿠키\n자격 요건 0/1\n방어형 쿠키 포함") == PartTimeBotEngine.Header(0, 1))
 
+    // ---- v7.8 의뢰 지도 다음 행동 (아르바이트 배지 우선 · 정찰 진행 중 구분) ----
+    t("planMapAction v7.8: 완료된 아르바이트 배지 1개 이상 → 정찰 0/4 이어도 OPEN_PARTTIME 먼저",
+        E.planMapAction(0, 1, false) == PartTimeBotEngine.MapAction.OPEN_PARTTIME &&
+            E.planMapAction(2, 3, true) == PartTimeBotEngine.MapAction.OPEN_PARTTIME &&
+            E.planMapAction(null, 1, false) == PartTimeBotEngine.MapAction.OPEN_PARTTIME)
+    t("planMapAction v7.8: 배지 없음 · 정찰 0~3/4 → SEND_SCOUTS",
+        listOf(0, 1, 2, 3).all { E.planMapAction(it, 0, false) == PartTimeBotEngine.MapAction.SEND_SCOUTS })
+    t("planMapAction v7.8: 배지 없음 · 정찰 4/4 → WAIT_SCOUTING ('정찰 진행 중' · 슬롯 없음 아님)",
+        E.planMapAction(4, 0, false) == PartTimeBotEngine.MapAction.WAIT_SCOUTING &&
+            E.planMapAction(4, 0, true) == PartTimeBotEngine.MapAction.WAIT_SCOUTING)
+    t("planMapAction v7.8: 정찰 현황 판독 불가라도 사용중·타이머 힌트 있으면 WAIT_SCOUTING",
+        E.planMapAction(null, 0, true) == PartTimeBotEngine.MapAction.WAIT_SCOUTING)
+    t("planMapAction v7.8: 판독 불가 · 힌트 없음 → CHECK_AGAIN (잠시 뒤 재확인)",
+        E.planMapAction(null, 0, false) == PartTimeBotEngine.MapAction.CHECK_AGAIN)
+    t("planMapAction v7.8: SCOUT_SLOTS = 4", E.SCOUT_SLOTS == 4)
+
     println()
     println("PartTimeBotEngine tests: passed=$passed failed=$failed")
     if (failed > 0) {

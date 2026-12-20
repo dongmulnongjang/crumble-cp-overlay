@@ -350,6 +350,31 @@ fun main() {
     t("isOwnMiningPin v7.6: 기준값 — dark 0.028 · lemon 0.003",
         E.OWN_PIN_DARK_MAX == 0.028 && E.OWN_PIN_LEMON_MIN == 0.003 && E.isOwnMiningPin(0.003, 0.0279) && !E.isOwnMiningPin(0.0029, 0.0))
 
+    // ---- 15. v7.8 정찰 진행 중(모든 슬롯 사용중) 판별 ----
+    t("classifyScreen v7.8: LD 실기기 모달 그대로 — '자동 진행 설정' + '모든 정찰 슬롯이 사용중입니다' → AUTO_MODAL",
+        E.classifyScreen("자동 진행 설정\n포탈 정찰\n모든 정찰 슬롯이 사용중입니다.\n정찰이 끝나면 다시 보낼 수 있어요.\n아르바이트 정찰\n모든 정찰 슬롯이 사용중입니다.\n정찰이 끝나면 다시 보낼 수 있어요.") == CrumbsBotEngine.Screen.AUTO_MODAL)
+    t("classifyScreen v7.8: 제목을 놓쳐도 '모든 정찰 슬롯이 사용중입니다' 만으로 AUTO_MODAL",
+        E.classifyScreen("모든 정찰 슬롯이 사용중입니다.\n정찰이 끝나면 다시 보낼 수 있어요.") == CrumbsBotEngine.Screen.AUTO_MODAL)
+    t("classifyScreen v7.8: '정찰 슬롯이 사용중' 변형도 AUTO_MODAL",
+        E.classifyScreen("정찰 슬롯이 사용중 입니다") == CrumbsBotEngine.Screen.AUTO_MODAL)
+    t("classifyScreen v7.8: 평소 지도(N/4 · 급지 · 여유)는 그대로 MAP",
+        E.classifyScreen("정찰 현황 4/4\n3급지 여유로운 소도시\n내 점령 포탈 4/4") == CrumbsBotEngine.Screen.MAP &&
+            E.classifyScreen("정찰 현황 0/4\n1시간 11분 19초 후 갱신 가능") == CrumbsBotEngine.Screen.MAP)
+    t("isAutoModalScoutBusy v7.8: 실기기 모달 문구 → true (두 칸 모두)",
+        E.isAutoModalScoutBusy("모든 정찰 슬롯이 사용중입니다.\n정찰이 끝나면 다시 보낼 수 있어요.") &&
+            E.isAutoModalScoutBusy("자동 진행 설정\n모든 정찰 슬롯이 사용중입니다\n정찰이 끝나면 다시 보낼 수 있어요"))
+    t("isAutoModalScoutBusy v7.8: 보낼 수 있는 평소 모달 → false",
+        !E.isAutoModalScoutBusy("자동 진행 설정\n빈 정찰 슬롯을 모두 포탈 정찰에 보냅니다\n현재 조건이 맞지 않습니다.\n빈 정찰 슬롯을 모두 알바 정찰에 보냅니다\n아르바이트 정찰 일괄 보내기") &&
+            !E.isAutoModalScoutBusy("아르바이트 정찰 일괄 보내기") && !E.isAutoModalScoutBusy(""))
+    t("hasScoutInProgressHint v7.8: 지도 util 글자만으로는 false (갱신 타이머는 분·초 단위)",
+        !E.hasScoutInProgressHint("1시간 11분 19초 후 갱신 가능\nQAuto\nL 점령 포탈 4/4\n정찰 현황 4/4") &&
+            !E.hasScoutInProgressHint("내 점령 포탈 4/4\n정찰 현황 0/4 ⓘ") && !E.hasScoutInProgressHint(""))
+    t("hasScoutInProgressHint v7.8: 초록 타이머 '9:44' · '6:12' · '5:0' · '사용중' → true",
+        E.hasScoutInProgressHint("9:44") && E.hasScoutInProgressHint("정찰 타이머 6:12") &&
+            E.hasScoutInProgressHint("5:0") && E.hasScoutInProgressHint("모든 정찰 슬롯이 사용중입니다"))
+    t("hasScoutInProgressHint v7.8: '시:분:초' 표시 '17:55:18' 은 M:SS 타이머 아님 → false",
+        !E.hasScoutInProgressHint("상급 지역으로 이동! 17:55:18") && !E.hasScoutInProgressHint("17:55:18"))
+
     println()
     println("CrumbsBotEngine tests: passed=$passed failed=$failed")
     if (failed > 0) System.exit(1)

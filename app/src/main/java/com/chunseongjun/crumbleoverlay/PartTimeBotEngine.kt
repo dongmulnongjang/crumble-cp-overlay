@@ -29,6 +29,30 @@ object PartTimeBotEngine {
     const val MAX_SLOTS = 3
     const val GRID_COLS = 5
     const val GRID_ROWS = 5
+    /** v7.8: 의뢰 지도 정찰 슬롯 수 (정찰 현황 N/4) */
+    const val SCOUT_SLOTS = 4
+
+    /** v7.8: 의뢰 지도에서 아르바이트 자동화가 다음에 할 일 */
+    enum class MapAction {
+        OPEN_PARTTIME,  // 갈색 다이아 '정찰 완료!' 배지(아르바이트) 먼저 탭
+        SEND_SCOUTS,    // 빈 정찰 슬롯 있음 → Auto → 아르바이트 정찰 일괄 보내기
+        WAIT_SCOUTING,  // 정찰 4/4 · 사용중 · 남은 시간 타이머 → 정찰 진행 중 대기
+        CHECK_AGAIN     // 정찰 현황 판독 불가 → 잠시 뒤 재확인
+    }
+
+    /**
+     * v7.8: 의뢰 지도에서의 다음 행동 결정.
+     *  - 지도에 완료된 아르바이트 배지(정찰 완료!)가 1개 이상이면 정찰 보내기보다 먼저 아르바이트를 한다.
+     *  - 정찰 현황 N/4 에서 N < 4 이면 빈 슬롯에 정찰을 보낸다.
+     *  - N == 4 (또는 판독 불가라도 사용중·타이머 표시가 보이면) 이면 정찰 진행 중으로 기다린다.
+     */
+    fun planMapAction(scout: Int?, readyPartTime: Int, busyHint: Boolean): MapAction = when {
+        readyPartTime > 0 -> MapAction.OPEN_PARTTIME
+        scout != null && scout < SCOUT_SLOTS -> MapAction.SEND_SCOUTS
+        scout != null -> MapAction.WAIT_SCOUTING
+        busyHint -> MapAction.WAIT_SCOUTING
+        else -> MapAction.CHECK_AGAIN
+    }
 
     /** 희귀도 버튼 id (2줄: TSSR·SP·SSR·SR / R·U·C) */
     val RARITY_IDS = listOf("TSSR", "SP", "SSR", "SR", "R", "U", "C")

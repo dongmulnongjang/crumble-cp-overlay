@@ -35,12 +35,15 @@ object Prefs {
 
     // ---- 부스러기 쟁탈전 자동 수거 (선택 기능 · 기본 OFF) ----
     const val KEY_CRUMBS_AUTO_COLLECT = "crumbs_auto_collect_enabled" // 일정 시간마다 의뢰 지도 4곳 수거 (기본 false)
-    const val KEY_CRUMBS_INTERVAL_MIN = "crumbs_interval_min"         // 수거 간격(분): 10 / 20 / 30 / 60
-    const val KEY_LAST_CRUMBS_COLLECT = "last_crumbs_collect"         // 마지막 수거 상태 문자열 (예: "01:45 · 2곳 수거")
+    const val KEY_CRUMBS_INTERVAL_MIN = "crumbs_interval_min"         // 수거 간격(분): 1 / 5 / 10 / 20 / 30 / 60
+    const val KEY_LAST_CRUMBS_COLLECT = "last_crumbs_collect"         // 마지막 수거 상태 문자열 (예: "23:12 · 1분 수거 터치 완료 (돈→받기→6시X)")
+    // v7.8: 예전 설치에 저장된 간격(10/30분)을 한 번만 1분으로 맞추기 위한 표식
+    const val KEY_CRUMBS_INTERVAL_V2 = "crumbs_interval_v2_migrated"
 
-    const val DEFAULT_CRUMBS_INTERVAL_MIN = 30
-    const val DEFAULT_CRUMBS_INTERVAL_MS = 30 * 60 * 1000L
-    val CRUMBS_INTERVAL_CHOICES = intArrayOf(10, 20, 30, 60)
+    // v7.8: 쟁탈전 수거를 "1분마다 돈→보상 받기→6시 X 터치" 만 하는 방식으로 바꿔 기본 간격을 1분으로
+    const val DEFAULT_CRUMBS_INTERVAL_MIN = 1
+    const val DEFAULT_CRUMBS_INTERVAL_MS = 1 * 60 * 1000L
+    val CRUMBS_INTERVAL_CHOICES = intArrayOf(1, 5, 10, 20, 30, 60)
 
     // ---- 부스러기 쟁탈전 밤새 풀자동 (v4 · 기본 OFF) ----
     const val KEY_CRUMBS_FULL_AUTO = "crumbs_full_auto_enabled"   // 밤새 풀자동 마스터 스위치 (기본 false)
@@ -232,8 +235,19 @@ object Prefs {
     fun isCrumbsAutoCollectEnabled(p: SharedPreferences): Boolean =
         p.getBoolean(KEY_CRUMBS_AUTO_COLLECT, false)
 
-    /** 수거 간격(분). 목록(10/20/30/60)에 없는 값이면 기본 30분. */
+    /** v7.8: 예전 설치에 남아 있던 간격(10/30분 등)을 한 번만 1분으로 맞춘다. (그 뒤 사용자가 바꾸면 그대로 유지) */
+    fun migrateCrumbsIntervalV2(p: SharedPreferences) {
+        try {
+            if (p.getBoolean(KEY_CRUMBS_INTERVAL_V2, false)) return
+            p.edit().putInt(KEY_CRUMBS_INTERVAL_MIN, DEFAULT_CRUMBS_INTERVAL_MIN)
+                .putBoolean(KEY_CRUMBS_INTERVAL_V2, true).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 수거 간격(분). 목록(1/5/10/20/30/60)에 없는 값이면 기본 1분. */
     fun crumbsIntervalMin(p: SharedPreferences): Int {
+        migrateCrumbsIntervalV2(p)
         val v = p.getInt(KEY_CRUMBS_INTERVAL_MIN, DEFAULT_CRUMBS_INTERVAL_MIN)
         return if (CRUMBS_INTERVAL_CHOICES.contains(v)) v else DEFAULT_CRUMBS_INTERVAL_MIN
     }
