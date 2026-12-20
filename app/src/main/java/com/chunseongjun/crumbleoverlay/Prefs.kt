@@ -50,6 +50,8 @@ object Prefs {
     const val KEY_CRUMBS_AUTO_REPLACE = "crumbs_auto_replace"     // 승리 시 더 좋은 포탈 자동 교체 (기본 true)
     const val KEY_CRUMBS_AUTO_REFRESH = "crumbs_auto_refresh"     // 12시간 새로고침 & 자동 정찰 (기본 true)
     const val KEY_CRUMBS_FULL_STATUS = "crumbs_full_status"       // 최근 풀자동 상태 문자열
+    // ---- v7.4: 풀자동 시 아르바이트 연계 (공격할 포탈이 없으면 정찰 보내기 → 갈색 다이아 '정찰 완료!' 탭 → 아르바이트) · 기본 ON ----
+    const val KEY_CRUMBS_CHAIN_PT = "crumbs_chain_parttime_enabled"
 
     const val DEFAULT_CRUMBS_STRONG_HOURS = 4
     val CRUMBS_STRONG_HOUR_CHOICES = intArrayOf(4, 6, 8, 0)
@@ -279,6 +281,14 @@ object Prefs {
     /** 12시간 새로고침 & 자동 정찰 (기본 ON) */
     fun isCrumbsAutoRefreshEnabled(p: SharedPreferences): Boolean =
         p.getBoolean(KEY_CRUMBS_AUTO_REFRESH, true)
+
+    /** v7.4: 풀자동 시 아르바이트 연계 (기본 ON) — 공격할 포탈이 없으면 정찰 보내기 → 갈색 다이아 '정찰 완료!' → 아르바이트 자동 진행 */
+    fun isCrumbsChainPartTimeEnabled(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_CRUMBS_CHAIN_PT, true)
+
+    fun setCrumbsChainPartTimeEnabled(p: SharedPreferences, enabled: Boolean) {
+        p.edit().putBoolean(KEY_CRUMBS_CHAIN_PT, enabled).apply()
+    }
 
     /** 최근 풀자동 상태 문자열 */
     fun crumbsFullStatus(p: SharedPreferences): String =

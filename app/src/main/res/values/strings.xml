@@ -61,6 +61,7 @@
     <string name="crumbs_full_unlock_switch">자물쇠 봉인 포탈 자동 해제</string>
     <string name="crumbs_full_replace_switch">승리 시 더 좋은 포탈 자동 교체</string>
     <string name="crumbs_full_refresh_switch">12시간 새로고침 &amp; 자동 정찰</string>
+    <string name="crumbs_full_chain_switch">공격할 포탈이 없으면 아르바이트 연계 (정찰 보내기 → 정찰 완료! 알바)</string>
     <string name="crumbs_full_status_default">최근 상태: 대기 중</string>
     <string name="btn_crumbs_unlock_test">봉인 해제 1회 테스트</string>
     <string name="btn_crumbs_full_stop">즉시 중지</string>

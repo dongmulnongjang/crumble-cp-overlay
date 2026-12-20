@@ -83,6 +83,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchCrumbsAutoUnlock: SwitchCompat
     private lateinit var switchCrumbsAutoReplace: SwitchCompat
     private lateinit var switchCrumbsAutoRefresh: SwitchCompat
+    private lateinit var switchCrumbsChainPt: SwitchCompat
     private lateinit var tvCrumbsFullStatus: TextView
     private lateinit var btnCrumbsUnlockTest: Button
     private lateinit var btnCrumbsFullStop: Button
@@ -231,6 +232,12 @@ class MainActivity : AppCompatActivity() {
         updateUi()
     }
 
+    /** v7.4: 풀자동 시 아르바이트 연계 (기본 ON) */
+    private val crumbsChainPtListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        Prefs.setCrumbsChainPartTimeEnabled(prefs, checked)
+        updateUi()
+    }
+
     private val partTimeSwitchListener = CompoundButton.OnCheckedChangeListener { _, checked ->
         prefs.edit().putBoolean(Prefs.KEY_PARTTIME_AUTO, checked).apply()
         if (checked && !AutoMoveAccessibilityService.isEnabledInSettings(this)) {
@@ -337,6 +344,7 @@ class MainActivity : AppCompatActivity() {
         switchCrumbsAutoUnlock = findViewById(R.id.switchCrumbsAutoUnlock)
         switchCrumbsAutoReplace = findViewById(R.id.switchCrumbsAutoReplace)
         switchCrumbsAutoRefresh = findViewById(R.id.switchCrumbsAutoRefresh)
+        switchCrumbsChainPt = findViewById(R.id.switchCrumbsChainPt)
         tvCrumbsFullStatus = findViewById(R.id.tvCrumbsFullStatus)
         btnCrumbsUnlockTest = findViewById(R.id.btnCrumbsUnlockTest)
         btnCrumbsFullStop = findViewById(R.id.btnCrumbsFullStop)
@@ -431,6 +439,7 @@ class MainActivity : AppCompatActivity() {
         switchCrumbsAutoUnlock.setOnCheckedChangeListener(crumbsAutoUnlockListener)
         switchCrumbsAutoReplace.setOnCheckedChangeListener(crumbsAutoReplaceListener)
         switchCrumbsAutoRefresh.setOnCheckedChangeListener(crumbsAutoRefreshListener)
+        switchCrumbsChainPt.setOnCheckedChangeListener(crumbsChainPtListener)
         spCrumbsStrongHours.adapter = buildStrongHoursAdapter()
         spCrumbsStrongHours.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -1226,6 +1235,10 @@ class MainActivity : AppCompatActivity() {
         switchCrumbsAutoRefresh.setOnCheckedChangeListener(null)
         switchCrumbsAutoRefresh.isChecked = Prefs.isCrumbsAutoRefreshEnabled(prefs)
         switchCrumbsAutoRefresh.setOnCheckedChangeListener(crumbsAutoRefreshListener)
+
+        switchCrumbsChainPt.setOnCheckedChangeListener(null)
+        switchCrumbsChainPt.isChecked = Prefs.isCrumbsChainPartTimeEnabled(prefs)
+        switchCrumbsChainPt.setOnCheckedChangeListener(crumbsChainPtListener)
 
         updatingFullUi = true
         val hourIdx = Prefs.CRUMBS_STRONG_HOUR_CHOICES.indexOf(Prefs.crumbsStrongHours(prefs))

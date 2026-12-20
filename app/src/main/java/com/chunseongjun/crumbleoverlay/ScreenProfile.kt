@@ -217,6 +217,13 @@ object TabletGeometry {
     const val FA_MAPUTIL_X1 = 0.420f
     const val FA_MAPUTIL_FROM_BOTTOM_TOP = 0.487f
     const val FA_MAPUTIL_FROM_BOTTOM_BOTTOM = 0.209f
+    // v7.4: 의뢰 지도 "정찰 현황 N/4" 줄 전용 OCR 박스 (태블릿 1280×2048 실측)
+    //   글자 bbox px x 16..259 · y 1723..1767 (내 점령 포탈 줄 1647..1688 아래 · 그 아래 1790+ 는 비어 있음)
+    //   → x 0~0.28W(358) · 아래에서부터 k 0.264(1710) ~ 0.205(1786)
+    const val CRUMBS_SCOUT_X0 = 0.0f
+    const val CRUMBS_SCOUT_X1 = 0.28f
+    const val CRUMBS_SCOUT_FROM_BOTTOM_TOP = 0.264f
+    const val CRUMBS_SCOUT_FROM_BOTTOM_BOTTOM = 0.205f
 
     // =====================================================================
     // 4) 쿠키 목록 (실측 · Screenshot_20261220_033657, 1280×2048)
@@ -336,6 +343,10 @@ object TabletGeometry {
 
     fun crumbsMapUtilBox(w: Float, h: Float): FloatArray =
         bottomBox(FA_MAPUTIL_X0, FA_MAPUTIL_FROM_BOTTOM_TOP, FA_MAPUTIL_X1, FA_MAPUTIL_FROM_BOTTOM_BOTTOM, w, h)
+
+    /** v7.4: 의뢰 지도 "정찰 현황 N/4" 줄 전용 OCR 박스 (태블릿 실측) */
+    fun crumbsScoutBox(w: Float, h: Float): FloatArray =
+        bottomBox(CRUMBS_SCOUT_X0, CRUMBS_SCOUT_FROM_BOTTOM_TOP, CRUMBS_SCOUT_X1, CRUMBS_SCOUT_FROM_BOTTOM_BOTTOM, w, h)
 
     /** 쿠키 목록 타일 OCR 박스 (중심 ± PT_TILE_HALF·W) */
     fun ptTileBox(col: Int, row: Int, w: Float): FloatArray {

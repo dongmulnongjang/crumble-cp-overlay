@@ -436,6 +436,36 @@
 
 ---
 
+## 3-12. v7.4 — 실기기 로그로 찾은 멈춤 3곳 수정 (크럼블 던전 백업 · 풀자동 배지/알바 연계 · 토벌전 속도)
+
+실기기(S23 Ultra) **진단 로그**를 그대로 따라가 고쳤어요.
+
+- **① 크럼블 던전 백업이 `킹어 쿠키` 에서 멈추던 문제** (`raw name='SP )빛속성 지원 킹어 쿠키' lvl=-1`)
+  - **Level OCR 보강**: 쿠키 상세의 `Level 1/140` 중 큰 `1` 을 원본 OCR 이 `I`·`l` 로 읽거나 놓쳐도 **`Level I/140` → 1** 로 보정하고, 그래도 못 읽으면 **흰색·밝은 하늘색 글씨만 남긴 고대비 흑백(이진화) 크롭**으로 한 번 더 읽어요. (Level 박스는 실측 `Level 1/140` 글자 624..838 × 1450..1514 를 꼭 맞게 덮도록 `0.56~0.96W · 1.47~1.62W` 로 조정)
+  - **이름 정제**: `SP )빛속성 지원 킹어 쿠키` 처럼 등급(SP·SSR·TSSR…)·속성(빛속성…)·역할(지원…) 배지가 섞여도 **`킹어 쿠키`** 만 깔끔하게 남겨요. (이름 박스는 `0.20~0.90W · 1.14~1.30W` — 실측 이름 289..442 × 1181..1219)
+  - **한 마리 실패로 전체 중단 안 함**: 재시도 4회 뒤에도 못 읽으면 로그에 **`① 백업 스킵 #N`** 만 남기고 `>` 를 눌러 다음 쿠키로 계속 가요. **연속 3마리** 실패(다른 화면으로 벗어난 경우)일 때만 안전하게 멈춰요.
+  - `크럼블 던전` 스위치가 켜져 있어도 **토벌전·알바·아레나·수거·풀자동이 ON 이거나 실행 중이면** 조용히 건너뛰어요. (다른 화면에서 10초마다 `[VD] ③ 크럼블 던전 화면 아님` 로그가 쌓이던 문제)
+- **② 풀자동: 공격할 포탈이 없을 때 아르바이트로 자동 연계** (`정찰=?/4` · `정찰 완료!` 배지 스킵)
+  - **정찰 현황 `0/4`~`4/4` 읽기 보강**: `정찰 현황 0/4` 줄 전용 OCR 박스(실측 14..214 × 1782..1815 → `0~0.30W · 아래 0.295~0.228W`)로 한 번 더 읽고, 큰 노란 `0` 을 `O` 로 읽어도 0 으로 보정해요. → `auto=true && 정찰 < 4` 이면 **Auto → 아르바이트 정찰 일괄 보내기** 가 정상 동작해요.
+  - **배지 두 종류 구분 + 공격 우선 정렬**: 지도의 배지는 두 가지예요 —
+    - **상대 포탈 위 작은 `정찰 완료!`/`공격 가능!` 배지** (남이 점령 중인 포탈 · 44×15 px = 폭 0.046W) → **공격 우선**. 탭하면 열리는 **공격 준비 패널**에서 기존 규칙(누적 ≥4시간 또는 상대≤나 · 곰젤리 최대 고용 · 공격)대로 처리해요. 노란 곰돌이 핀(내/빈 포탈)은 배지가 없어 후보에서 빠져요.
+    - **갈색 다이아 오른쪽 큰 `정찰 완료!` 알약** (아르바이트 · 111~133×33~47 px = 폭 0.116~0.139W) → **아르바이트 후보로 보관**했다가, 공격할 포탈이 없으면 **알바 연계**로 넘어가요.
+    - 노란 경로선이 배지에 붙어 덩어리가 커지던 문제를 **가로 1×3 열림**으로 끊어, 갈색 다이아 알약 4개(예: `(543,449) (257,517) (237,1392) (889,1124)`)도 모두 후보로 잡아요.
+  - **아르바이트 연계 (기본 ON · 앱 카드 `공격할 포탈이 없으면 아르바이트 연계`)**: 공격 후보가 0개이거나 모두 스킵되면 종료하지 않고 ① 정찰 현황이 남았으면 정찰 보내기 → ② 갈색 다이아 `정찰 완료!` 배지 탭 → ③ 열린 화면이 **모집 포스터(POSTER)** 등 아르바이트 화면이면 **아르바이트 자동화 흐름으로 이관**해요. 만약 `공격 준비 패널`이면 기존 공격 규칙, `봉인 포탈 패널`이면 봉인 해제, 그 밖이면 닫고 다음 후보로 가요. **할 알바도 없을 때만** `대기` 로 끝나요.
+  - 진단 로그에 `연계 정찰 확인: 정찰=N/4…`, `연계: 알바 배지 탭 (x,y)`, `아르바이트 화면(POSTER) 감지 → 아르바이트 자동화로 이관` 이 남아요. 배지 OCR 글자마다 `'작은배지'/'알바알약'` 구분도 함께 남아요.
+- **③ 길드 토벌전 속도 개선**: 결과 대기 **1.1초 → 0.6초**, X 닫은 뒤 로비 확인 **0.9초 → 0.45초**, 전투 중 폴링 **2.5초 → 2.0초** (최대 100초 = 50×2.0초 유지). `도전하기!` 를 눌렀는데 로비가 그대로면 지금 시간과 로비 OCR 문구를 `[토벌전]` 진단 로그에 남겨요.
+
+### 어떻게 동작하나요?
+- `CookieRankEngine.isLevelTextPixel(…)` · `BACKUP_MAX_FAIL_STREAK = 3` · `shouldStopBackupAfterFailures(…)` · `parseIntToken(…)` · `cleanRawName` 배지 토큰 제거
+- `OverlayService.vdBinarizeLevelText` / `vdCaptureOcrBox` / `vdReadLevelText` → `vdLevelProbe` · `vdAtkLevelProbe` · `vdDetailProbe` 공통
+- `CrumbsBotEngine.badgeKind` (BADGE_KIND_ATTACK=0 / BADGE_KIND_DIAMOND=1 · BADGE_DIAMOND_MIN_W 0.080 · MAX_W 0.200 · MIN_H 0.028 · MAX_H 0.060) · `isScoutDoneBadgeText` · `parseScoutCount` digitToken · `OverlayService.scoutHudBox` · `faFinishOrChain` / `faChainProbeScout` / `faOnChainModal` / `faOnChainSent` / `faOnChainClosed` / `faChainTapScout` / `faOnChainTapWait` / `faOnChainContinue` / `faHandoverToPartTime` · `FaState.CHAIN_*`
+- `Prefs.KEY_CRUMBS_CHAIN_PT` (`isCrumbsChainPartTimeEnabled` 기본 true) · 앱 카드 스위치 `switchCrumbsChainPt`
+- `TabletGeometry.crumbsScoutBox` (태블릿 실측 16..259 × 1723..1767)
+- `GuildRaidBotEngine`: `BATTLE_POLL_MS 2000` · `BATTLE_MAX_POLLS 50` · `RESULT_SETTLE_MS 600` · `AFTER_CLOSE_MS 450`
+- 단위 테스트 추가: CrumbsBotEngine 18개 · CookieRankEngine 14개 · ScreenProfile 3개 · GuildRaidBotEngine 타이밍 4개 (`scratch/crumble-overlay/run_engine_tests.sh`)
+
+---
+
 ## 4. 잘 안 될 때
 
 | 증상 | 해결 |
@@ -463,6 +493,8 @@
 | 크럼블 던전 자동이 멈췄어요 | ① 스위치가 켜져 있는지, ② 크럼블 던전 **입장 화면**(도전하기 + N/5)이나 **메뉴** 화면인지 확인해요. 최근 상태의 이유를 봐요: `열쇠 소진 (0/5) · 완료`, `전투 대기 시간 초과`, `던전 화면이 아니어서 대기 · 멈춤`. |
 | 갤탭에서 버튼이 안 눌려요 | **기기 화면 비율** 카드에서 `태블릿 (갤탭 S7 FE · 10:16)` 또는 `자동 감지` 인지 확인하세요. 태블릿 실측은 쿠키 상세·아레나·의뢰 지도·쿠키 목록까지라 나머지 화면은 폰 비율(추정)이에요. |
 | 길드 토벌전 자동 재도전이 멈췄어요 | ① **길드 토벌전 자동 재도전 켜기** 스위치, ② 접근성 서비스·화면 인식, ③ 게임이 **길드 토벌전 입장 화면**(도전하기! 가 보이는 화면) 또는 **BATTLE OVER! 결과 화면**인지 확인해요. 최근 상태와 진단 로그의 `[토벌전]` 줄을 보세요: `도전하기 버튼이 보이지 않아요 · 시즌 종료/도전 불가 확인`, `전투 결과 대기 시간 초과(100초) · 중지`, `길드 토벌전 화면이 아니에요`, `다른 동작 실행 중 · 잠시 후 다시`. |
+| 크럼블 던전 백업이 일부 쿠키에서 멈춰요 | v7.4 부터 한 마리를 못 읽으면 `① 백업 스킵 #N` 로그를 남기고 `>` 로 다음 쿠키로 계속 가요. **연속 3마리** 실패일 때만 안전 중단해요. `Level` 을 못 읽으면 이진화 크롭으로 한 번 더 읽고, 이름에 `SP`·`빛속성`·`지원` 이 섞여도 이름만 남겨요. |
+| 풀자동이 공격 없이 끝나요 | v7.4 부터 공격할 포탈이 없으면 **아르바이트 연계**(정찰 보내기 → 갈색 다이아 `정찰 완료!` 탭 → 아르바이트 자동 흐름)로 넘어가요. 끄려면 앱 카드의 **공격할 포탈이 없으면 아르바이트 연계** 스위치를 꺼요. 진단 로그의 `연계 정찰 확인` · `연계: 알바 배지 탭` · `아르바이트 화면 감지` 줄을 확인해 보세요. |
 | LD플레이어에서 자동 설치가 안 돼요 | LD플레이어를 먼저 켜고 `install_to_ldplayer.bat` 을 다시 더블클릭하거나, APK 파일을 LD플레이어 창에 끌어다 놓으세요. 해상도는 `1080×2316` 을 권해요. |
 
 ---
@@ -525,6 +557,7 @@
 - v7.1 실기기(S23 Ultra) 수정: `BossBanner.kt` (BOSS 인트로 배너 색·기하) + `BossIntroTest.kt`(28개, `scratch/crumble-overlay/run_engine_tests.sh`) / `FA_PROBE_Y0` 0.19→0.05 · `CRUMBS_GUARD_Y0` 0.135→0.05 · `CRUMBS_GUARD_Y1` 0.265→0.30 · v3 아래쪽 폴백 박스(아래 0.62~0.01W, 키워드 내점령·정찰현황·랜드마크·사무실·교환소·갱신가능) · v3 포탈 상세 패널 박스(x 0.02~0.98W, 아래 0.98~0.37W, 키워드 남은보상량·보상받기·점령포기·시간당획득수량 → 확인됐을 때만 crumbsClosePoint 로 닫기) · `OVERLAY_SETTLE_MS` 400ms · `OverlayView.collapse()/isExpanded()` + 봇 토글 시 자동 접기 · `captureRegionNow(..., hideExpandedOverlay)` 로 펼친 오버레이만 캡처 동안 숨김 · 쿠키 상세 박스 확대(이름 0.08~0.92W·1.00~1.42W / Level 0.45~0.96W·1.38~1.75W / 공격력 0.08~0.48W·1.48~1.85W) + 전체 패널 폴백(0.04~0.96W·0.95~1.90W) · `ArenaBotEngine.parseTicketsPair/formatTickets`(분모 1~9, 상태 줄 `티켓 85/6`) · `PartTimeBotEngine.classifyScreen` SELECT 폴백 · `CrumbsBotEngine.classifyScreen` 의뢰 지도 HUD 폴백 · `CookieRankEngine.parseLevel`(Lv./Lv/Level/레벨) + `pickCookieName()` · 보스 이동은 BOSS 인트로 배너 1프레임 즉시(글자 박스 x 0.18~0.82W·y 0.42~0.53H, 띠 밴드 y 0.38~0.60H·최소 두께 0.02W·글자 ≥0.05·띠 ≥0.40), 쿨다운 15초, 인트로 이름 알약 박스 x 0.33~0.62W·y 1.07~1.20W
 - v7.2 진단 로그·멈춤 수정: `Prefs.KEY_DIAG_LOG`(최대 150줄 · `appendDiagLog/diagLog/clearDiagLog`) · 상태 함수마다 `diag(...)` · `stop*` 는 `stoppedWithPrev` 로 `중지 (이유) · 직전: <직전 메시지>` 보존 · `FA_BADGE_Y0` 0.58→0.45 · `FA_BADGE_MIN_FILL` 0.40→0.30 · `scanBadgeCandidates` 셀 `w/320` · 2px 스캔 · 실제 주황 픽셀 bbox 재계산 · `FA_BADGE_MAX_CANDIDATES` 14 · `CrumbsBotEngine.badgeRejectReason/describeBadgeScan/sanitizeDiagSnippet` · `VD_OCR_RETRIES` 2→4 · `CookieRankEngine.decideBackupVisit`(연속 3회 · 다른 중복 2회) · `isShortNorm` · `PartTimeBotEngine.isFilterPopup` · `ptProbeRegion(..., hideExpandedOverlay)` · `tryBeginSequence` 실패 시 자동 바퀴도 `다른 동작 실행 중 · 잠시 후 다시` 상태 표시 · `MainActivity` 진단 로그 카드(`tvDiagLog`/`svDiagLog`/`btnDiagCopy`/`btnDiagClear`, `onDiagCopyClicked`/`onDiagClearClicked`)
 - 길드 토벌전 자동 재도전 (v7.3): `Prefs.KEY_GUILD_RAID_AUTO`(기본 false) · `KEY_GUILD_RAID_STATUS` · `KEY_GUILD_RAID_COUNT`(완료 횟수, 스위치를 켤 때 0) · `GuildRaidBotEngine.kt`(순수 Kotlin: 화면 분류 · 시즌/도전 불가 사유 · 시즌 남은 시간 · 로비 재확인/닫은 뒤 결정 · 상태 줄) — `verify.py` 16장(v7.3) 블록 + Kotlin 단위 테스트 `app/src/test/java/.../GuildRaidBotEngineTest.kt`(79개, `scratch/crumble-overlay/run_engine_tests.sh`)
+- v7.4 로그기반 완전수정: `Prefs.KEY_CRUMBS_CHAIN_PT`(기본 true · `isCrumbsChainPartTimeEnabled`) · `CookieRankEngine.isLevelTextPixel`(G/B ≥ 165 글씨) · `parseIntToken`(I/l/| → 1) · `BACKUP_MAX_FAIL_STREAK = 3` · `cleanRawName` 배지 토큰 제거 · `CrumbsBotEngine.badgeKind`(ATTACK/DIA·폭 0.080W 경계) · `isScoutDoneBadgeText` · `parseScoutCount` digitToken · `OverlayService` `vdReadLevelText`/`vdBinarizeLevelText`/`vdCaptureOcrBox` · `vdBackupFailStreak`/`vdBackupSkipTotal` · `otherBotsOnOrRunning` · `FA_SCOUT_*`(0~0.30W · 아래 0.295~0.228W) · `scoutHudBox` · `TabletGeometry.crumbsScoutBox` · `FaState.CHAIN_*` · `faFinishOrChain`/`faChain*`/`faHandoverToPartTime` · 가로 1×3 열림 · 후보 정렬 `compareBy { it.kind }` · `GuildRaidBotEngine` `BATTLE_POLL_MS 2000` · `BATTLE_MAX_POLLS 50` · `RESULT_SETTLE_MS 600` · `AFTER_CLOSE_MS 450` · 로비 유지 DIAG 로그 — `verify.py` 17장(v7.4) 블록 + Kotlin 단위 테스트 35개 추가(`run_engine_tests.sh`)
   - 상태 기계: `OverlayService` `GrState` (START → BATTLE_WAIT → RESULT_SETTLE → AFTER_CLOSE) · 5초 틱 · 바퀴 간격 15초 · 전투 폴링 2.5초×40(100초) · 결과 대기 1.1초 · X 뒤 복귀 확인 0.9초 · 닫기 재시도 2회 · 도전하기 재탭 최대 2회
   - 탭 좌표(W 기준, 아래 기준 y = H − k·W): 도전하기! (0.496W, 0.267W) · 결과 X (0.496W, 0.0712W = `SW_CLOSE` 와 같은 자리; 태블릿은 `TabletGeometry.closeX` 0.496W·0.065W)
   - 실측(종료 구간 4fps 320×687 `e_03`~`e_06` · 로비 420×902 `f_01`/`e_10`): 도전하기! 주황 버튼 중심 (0.4964W, 아래 0.2667W), 크기 0.302×0.105W / 결과 X 버튼 x 137..180px(0.428..0.566W) · y 646..686, 노란 X 중심 아래 0.044~0.079W → 0.0712W 탭이 버튼 안 / OCR 박스는 기존 전체 판별(FA_PROBE 0.02~0.98W · 0.05W~아래 0.025W)이 제목·부제·버튼·BATTLE OVER! 를 모두 덮음

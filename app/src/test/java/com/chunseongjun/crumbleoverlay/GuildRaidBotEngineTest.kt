@@ -114,11 +114,12 @@ fun main() {
         near(G.CHALLENGE_X.toDouble(), 0.496) && near(G.CHALLENGE_FROM_BOTTOM.toDouble(), 0.267))
     t("상수: CLOSE_X 0.496 · CLOSE_FROM_BOTTOM 0.0712 (SW_CLOSE 와 같은 버튼·같은 좌표)",
         near(G.CLOSE_X.toDouble(), 0.496) && near(G.CLOSE_FROM_BOTTOM.toDouble(), 0.0712))
-    t("상수: AFTER_TAP 1200 · BATTLE_POLL 2500 · RESULT_SETTLE 1100 · AFTER_CLOSE 900",
-        G.AFTER_TAP_MS == 1200L && G.BATTLE_POLL_MS == 2500L && G.RESULT_SETTLE_MS == 1100L && G.AFTER_CLOSE_MS == 900L)
-    t("상수: BATTLE_MAX_POLLS 40 → 최대 100초", G.BATTLE_MAX_POLLS == 40 && G.maxBattleWaitSeconds() == 100)
-    t("battleTimeout: 39 → false · 40 → true", !G.battleTimeout(39) && G.battleTimeout(40))
-    t("battleSeconds: 8 폴 = 20초 · 40 폴 = 100초", G.battleSeconds(8) == 20 && G.battleSeconds(40) == 100)
+    t("상수 v7.4: AFTER_TAP 1200 · BATTLE_POLL 2000 · RESULT_SETTLE 600 · AFTER_CLOSE 450",
+        G.AFTER_TAP_MS == 1200L && G.BATTLE_POLL_MS == 2000L && G.RESULT_SETTLE_MS == 600L && G.AFTER_CLOSE_MS == 450L)
+    t("상수 v7.4: BATTLE_MAX_POLLS 50 → 최대 100초 유지 (50×2.0초)",
+        G.BATTLE_MAX_POLLS == 50 && G.maxBattleWaitSeconds() == 100)
+    t("battleTimeout: 49 → false · 50 → true", !G.battleTimeout(49) && G.battleTimeout(50))
+    t("battleSeconds: 8 폴 = 16초 · 50 폴 = 100초", G.battleSeconds(8) == 16 && G.battleSeconds(50) == 100)
     t("상수: MAX_CLOSE_RETRIES 2 · MAX_CHALLENGE_TAPS 2",
         G.MAX_CLOSE_RETRIES == 2 && G.MAX_CHALLENGE_TAPS == 2)
     t("상수: TICK 5000 · INTERVAL 15000", G.TICK_MS == 5000L && G.INTERVAL_MS == 15000L)

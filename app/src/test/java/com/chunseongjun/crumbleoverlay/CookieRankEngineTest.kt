@@ -268,6 +268,34 @@ fun main() {
     t("isShortNorm: '케인'/'잭스' → true, '바삭튼튼소아과의사우유' → false",
         E.isShortNorm("케인") && E.isShortNorm("잭스") && !E.isShortNorm("바삭튼튼소아과의사우유"))
 
+    // ---- 9. v7.4 백업 이름 정제 · Level I/l 보정 · 이진화 기준 · 백업 연속 실패 중단 ----
+    t("cleanRawName v7.4: 실기기 로그 'SP )빛속성 지원 킹어 쿠키' → '킹어 쿠키'",
+        E.cleanRawName("SP )빛속성 지원 킹어 쿠키") == "킹어 쿠키")
+    t("cleanRawName v7.4: 'SSR 빛속성 지원 바삭튼튼 소아과 의사 우유맛 쿠키' → 이름 그대로",
+        E.cleanRawName("SSR 빛속성 지원 바삭튼튼 소아과 의사 우유맛 쿠키") == "바삭튼튼 소아과 의사 우유맛 쿠키")
+    t("cleanRawName v7.4: 띄어쓰기 놓친 'SP빛속성지원킹어 쿠키' → '킹어 쿠키'",
+        E.cleanRawName("SP빛속성지원킹어 쿠키") == "킹어 쿠키")
+    t("cleanRawName v7.4: '어둠속성 근거리 케인' → '케인' · '불속성 방어 폼니' → '폼니'",
+        E.cleanRawName("어둠속성 근거리 케인") == "케인" && E.cleanRawName("불속성 방어 폼니") == "폼니")
+    t("cleanRawName v7.4: '킹어 쿠키' · '달빛술사 쿠키' 는 그대로",
+        E.cleanRawName("킹어 쿠키") == "킹어 쿠키" && E.cleanRawName("달빛술사 쿠키") == "달빛술사 쿠키")
+    t("parseLevel v7.4: 'Level I/140' → 1", E.parseLevel("Level I/140") == 1)
+    t("parseLevel v7.4: 'Level l/140' → 1", E.parseLevel("Level l/140") == 1)
+    t("parseLevel v7.4: 'Lv 1/140' → 1", E.parseLevel("Lv 1/140") == 1)
+    t("parseLevel v7.4: 'Leve1 1/140' (Level l→1) → 1", E.parseLevel("Leve1 1/140") == 1)
+    t("parseLevel v7.4: 'I/140' → 1 · 'Level 1/140 Lv' → 1",
+        E.parseLevel("I/140") == 1 && E.parseLevel("Level 1/140 Lv") == 1)
+    t("parseLevel v7.4: 'Level 0/140' / 'Level O/140' → null",
+        E.parseLevel("Level 0/140") == null && E.parseLevel("Level O/140") == null)
+    t("isLevelTextPixel v7.4: 밝은 하늘색 (3,193,193) · 횜 (250,255,250) → true",
+        E.isLevelTextPixel(3, 193, 193) && E.isLevelTextPixel(250, 255, 250))
+    t("isLevelTextPixel v7.4: 배경 (0,110,128) · (0,84,103) · (0,126,145) → false",
+        !E.isLevelTextPixel(0, 110, 128) && !E.isLevelTextPixel(0, 84, 103) && !E.isLevelTextPixel(0, 126, 145))
+    t("백업 연속 실패 v7.4: 0/1/2 → 계속 · 3 이상 → 안전 중단",
+        !E.shouldStopBackupAfterFailures(0) && !E.shouldStopBackupAfterFailures(1) &&
+            !E.shouldStopBackupAfterFailures(2) && E.shouldStopBackupAfterFailures(3) &&
+            E.BACKUP_MAX_FAIL_STREAK == 3)
+
 
     println()
     println("CookieRankEngine tests: passed=$passed failed=$failed")

@@ -230,6 +230,44 @@ fun main() {
     t("sanitizeDiagSnippet: 빈 글자 → (빈글자)", E.sanitizeDiagSnippet("  \n ") == "(빈글자)")
 
 
+    // ---- 12. v7.4 정찰 현황 OCR 보강 · '정찰 완료!' 배지 · 배지 두 종류 ----
+    t("scout v7.4: '정찰 현황 O/4' (0을 O로 읽음) → 0", E.parseScoutCount("정찰 현황 O/4") == 0)
+    t("scout v7.4: '정찰 현황 O/4 (i)' → 0", E.parseScoutCount("정찰 현황 O/4 (i)") == 0)
+    t("scout v7.4: 실기기 로그 글자(정찰 완료 + 타이머 + Auto + 점령 + 정찰 현황 0/4) → 0",
+        E.parseScoutCount("정찰 완료 1시간 15분 46초 후 갱신 가능 QAuto\n내 점령 포탈 4/4\n정찰 현황 0/4 ⓘ") == 0)
+    t("scout v7.4: '정찰 현황 l/4' (1을 l로) → 1 · '정찰 현황 Q/4' → 0",
+        E.parseScoutCount("정찰 현황 l/4") == 1 && E.parseScoutCount("정찰 현황 Q/4") == 0)
+    t("scout v7.4: '현황 0/4' 만 읽혀도 0", E.parseScoutCount("현황 0/4") == 0)
+    t("scout v7.4: 정찰 글자 없이 점령 포탈 4/4 만 → null", E.parseScoutCount("내 점령 포탈 4/4") == null)
+    t("scout v7.4: 숫자 없음 → null", E.parseScoutCount("정찰 현황 ?/?") == null)
+    t("scout v7.4: 정찰 완료! 만 있고 현황 숫자 없으면 null (타이머 숫자와 섞이지 않음)",
+        E.parseScoutCount("정찰 완료! 1시간 15분 46초 후 갱신 가능") == null)
+    t("isScoutDoneBadgeText: '정찰 완료!' / '정찰 완료' / '정찰완료!' → true",
+        E.isScoutDoneBadgeText("정찰 완료!") && E.isScoutDoneBadgeText("정찰 완료") && E.isScoutDoneBadgeText("정찰완료!"))
+    t("isScoutDoneBadgeText: '점령 완료!' / '정령 완료!' → false",
+        !E.isScoutDoneBadgeText("점령 완료!") && !E.isScoutDoneBadgeText("정령 완료!"))
+    t("isScoutDoneBadgeText: '공격 가능!' / 빈 글자 → false",
+        !E.isScoutDoneBadgeText("공격 가능!") && !E.isScoutDoneBadgeText(""))
+    t("isScoutDoneBadgeText: '정찰' 만 살아남은 '정찰 완룡' → true", E.isScoutDoneBadgeText("정찰 완룡"))
+    t("badgeKind v7.4: 5890 R20 포탈 작은 배지 44×15 f0.65 c0.07 → ATTACK",
+        E.badgeKind(44, 15, 955, 0.645, 0.068) == E.BADGE_KIND_ATTACK)
+    t("badgeKind v7.4: 5890/5898 U17 포탈 작은 배지 43×14 · 44×15 → ATTACK",
+        E.badgeKind(43, 14, 955, 0.666, 0.083) == E.BADGE_KIND_ATTACK &&
+            E.badgeKind(44, 15, 955, 0.674, 0.042) == E.BADGE_KIND_ATTACK)
+    t("badgeKind v7.4: 5890/5898 갈색 다이아 알약 132×33 · 111×39 · 120×43 · 120×47 → DIAMOND",
+        E.badgeKind(132, 33, 955, 0.683, 0.16) == E.BADGE_KIND_DIAMOND &&
+            E.badgeKind(111, 39, 955, 0.62, 0.156) == E.BADGE_KIND_DIAMOND &&
+            E.badgeKind(120, 43, 955, 0.681, 0.169) == E.BADGE_KIND_DIAMOND &&
+            E.badgeKind(120, 47, 955, 0.628, 0.225) == E.BADGE_KIND_DIAMOND)
+    t("badgeKind v7.4: 작은 배지와 알약 사이 폭 58×20·66×14 → ATTACK",
+        E.badgeKind(58, 20, 955, 0.566, 0.053) == E.BADGE_KIND_ATTACK &&
+            E.badgeKind(66, 14, 955, 0.65, 0.1) == E.BADGE_KIND_ATTACK)
+    t("badgeKind v7.4: 상급 지역 배너 275×88 · 채움 0.29 · 글자 0.0 → -1",
+        E.badgeKind(275, 88, 955, 0.8, 0.05) == -1 && E.badgeKind(48, 24, 955, 0.29, 0.05) == -1 &&
+            E.badgeKind(48, 18, 955, 0.6, 0.0) == -1)
+    t("badgeKind v7.4: 높이 44(0.046W 초과) 작은 배지 → -1", E.badgeKind(48, 44, 955, 0.5, 0.05) == -1)
+
+
     println()
     println("CrumbsBotEngine tests: passed=$passed failed=$failed")
     if (failed > 0) System.exit(1)

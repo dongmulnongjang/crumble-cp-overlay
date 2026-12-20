@@ -312,13 +312,34 @@ object CrumbsBotEngine {
     // 지도 HUD 읽기
     // ---------------------------------------------------------------------
 
-    /** "정찰 현황 1/4" → 1. 못 읽으면 null */
+    /** OCR 숫자 토큰 → 정수. O/o/Q/D → 0, I/l/| → 1 보정 (v7.4: 큰 노란 '0' 을 O 로 읽는 경우) */
+    private fun digitToken(tok: String): Int? {
+        if (tok.isEmpty()) return null
+        val sb = StringBuilder()
+        for (ch in tok) {
+            when (ch) {
+                'O', 'o', 'Q', 'D' -> sb.append('0')
+                'I', 'l', '|' -> sb.append('1')
+                else -> if (ch.isDigit()) sb.append(ch) else return null
+            }
+        }
+        return sb.toString().toIntOrNull()
+    }
+
+    /**
+     * "정찰 현황 1/4" → 1. 못 읽으면 null
+     * v7.4: 실기기 로그(`정찰=?/4`) 대응 — ① '0/4' 의 0 을 O/o/Q/D 로 읽어도 숫자로 보정,
+     *   ② '정찰' 글자를 놓치고 '현황 0/4' 만 읽혀도 인정, ③ '정찰 완료!' 배지 글자가 앞에 섞여도 무시.
+     */
     fun parseScoutCount(text: String): Int? {
         if (text.isBlank()) return null
         val flat = flatten(text)
-        val m = Regex("정찰[^0-9]{0,6}?(\\d{1,2})/(\\d{1,2})").find(flat) ?: return null
-        val cur = m.groupValues[1].toIntOrNull() ?: return null
-        val max = m.groupValues[2].toIntOrNull() ?: return null
+        val num = "([0-9OoQDIl|]{1,2})/([0-9OoQDIl|]{1,2})"
+        val m = Regex("정찰[^0-9Oo]{0,6}?" + num).find(flat)
+            ?: Regex("현황[^0-9Oo]{0,6}?" + num).find(flat)
+            ?: return null
+        val cur = digitToken(m.groupValues[1]) ?: return null
+        val max = digitToken(m.groupValues[2]) ?: return null
         return if (max > 0) cur.coerceIn(0, max) else cur
     }
 
@@ -336,6 +357,19 @@ object CrumbsBotEngine {
         val flat = flatten(text)
         if (flat.contains("완료")) return false
         return flat.contains("공격") || flat.contains("가능")
+    }
+
+    /**
+     * v7.4: "정찰 완료!" 배지 OCR 글자인가?
+     *  - 상대 포탈 위 작은 주황 배지 (쟁탈전 공격 대상) 와 갈색 다이아 큰 주황 알약 (아르바이트) 둘 다
+     *  - 내 포탈의 "점령 완료!" · "정령 완료!" 는 제외
+     */
+    fun isScoutDoneBadgeText(text: String): Boolean {
+        val flat = flatten(text)
+        if (flat.isEmpty()) return false
+        if (flat.contains("점령") || flat.contains("정령")) return false
+        if (flat.contains("정찰")) return true
+        return flat.contains("완료")
     }
 
     // ---------------------------------------------------------------------
@@ -373,6 +407,45 @@ object CrumbsBotEngine {
 
     fun badgeAccepted(bw: Int, bh: Int, w: Int, fill: Double, cream: Double): Boolean =
         badgeRejectReason(bw, bh, w, fill, cream).isEmpty()
+
+    // ---------------------------------------------------------------------
+    // v7.4: 배지 두 종류 구분 (실기기 955×2048 실측: 1000325890 · 1000325898)
+    //  ① 공격 대상 — 상대 포탈 위 작은 주황 배지 "공격 가능!" · "정찰 완료!"
+    //       43~52 × 14~20 px = 폭 0.045~0.055W · 높이 0.015~0.021W
+    //       (노란 곰돌이 핀 = 내/빈 포탈에는 배지가 아예 없어서 후보에 안 들어옴)
+    //  ② 아르바이트 대상 — 갈색 다이아 오른쪽 큰 주황 알약 "정찰 완료!"
+    //       110~133 × 33~47 px = 폭 0.115~0.139W · 높이 0.035~0.050W
+    //  → 폭 0.080W 미만이면 ①(공격 우선), 0.080~0.200W 면 ②(아르바이트 · 나중 순위)
+    // ---------------------------------------------------------------------
+    const val BADGE_KIND_ATTACK = 0
+    const val BADGE_KIND_DIAMOND = 1
+    const val BADGE_DIAMOND_MIN_W = 0.080
+    const val BADGE_DIAMOND_MAX_W = 0.200
+    const val BADGE_DIAMOND_MIN_H = 0.028
+    const val BADGE_DIAMOND_MAX_H = 0.060
+
+    /**
+     * v7.4: 배지 후보 분류 → BADGE_KIND_ATTACK(작은 배지 · 공격 우선) / BADGE_KIND_DIAMOND(큰 알약 · 아르바이트 나중) / -1(아님).
+     *  - 비율 1.8~5.5 · 채움 0.30 · 글자 0.012 기준은 두 종류가 같다.
+     *  - 작은 배지: 기존 v7.2 모양 기준(폭 0.035~0.135W · 높이 0.014~0.046W) 중 폭 0.080W 미만
+     *  - 큰 알약: 폭 0.080~0.200W · 높이 0.028~0.060W
+     */
+    fun badgeKind(bw: Int, bh: Int, w: Int, fill: Double, cream: Double): Int {
+        if (w <= 0 || bw <= 0 || bh <= 0) return -1
+        if (fill < BADGE_MIN_FILL || cream < BADGE_MIN_CREAM) return -1
+        val aspect = bw.toDouble() / bh.toDouble()
+        if (aspect < BADGE_MIN_ASPECT || aspect > BADGE_MAX_ASPECT) return -1
+        val wf = bw.toDouble() / w.toDouble()
+        val hf = bh.toDouble() / w.toDouble()
+        if (wf >= BADGE_DIAMOND_MIN_W) {
+            if (wf > BADGE_DIAMOND_MAX_W) return -1
+            if (hf < BADGE_DIAMOND_MIN_H || hf > BADGE_DIAMOND_MAX_H) return -1
+            return BADGE_KIND_DIAMOND
+        }
+        if (wf < BADGE_MIN_W) return -1
+        if (hf < BADGE_MIN_H || hf > BADGE_MAX_H) return -1
+        return BADGE_KIND_ATTACK
+    }
 
     /** 진단 로그에 남길 OCR 글자 조각: 줄바꿈·연속 공백을 한 칸으로 만들고 max 자까지 자른다. */
     fun sanitizeDiagSnippet(text: String, max: Int = 24): String {

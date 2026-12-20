@@ -119,10 +119,52 @@ object CookieRankEngine {
         return s
     }
 
-    /** OCR 이 읽은 이름을 저장·표시용으로 다듬는다 (줄바꿈 → 공백 한 칸, 앞뒤 기호 제거). */
+    // ---------------------------------------------------------------------
+    // OCR 이름 정제 (v7.4)
+    //  - 실기기 로그(2026-12-20 12:06): raw name = "SP )빛속성 지원 킹어 쿠키"
+    //    (등급 SP 배지 + 속성 "빛속성" + 역할 "지원" 이 이름 OCR 에 같이 섞임) → 이름 "킹어 쿠키" 만 남긴다.
+    //  - 띄어쓰기로 나뉜 배지 토큰(등급 TSSR/SSR/SR/SP/R/U/C · 속성 …속성 · 역할 지원/방어/근거리/원거리/돌격/사수)과
+    //    기호만 있는 토큰을 뺀다. 이름 안의 글자(달빛술사·우유맛 등)는 건드리지 않는다.
+    //  - OCR 이 띄어쓰기를 놓친 경우("SP빛속성지원킹어 쿠키")에는 앞에서부터 배지 단어를 떼어 낸다.
+    // ---------------------------------------------------------------------
+    private val NAME_BADGE_TOKENS = listOf(
+        "TSSR", "SSR", "SR", "SP", "TSR", "R", "U", "C",
+        "빛속성", "어둠속성", "불속성", "물속성", "풀속성",
+        "지원형", "방어형", "근거리형", "원거리형",
+        "지원", "방어", "근거리", "원거리", "돌격", "사수"
+    )
+
+    /** OCR 이 읽은 이름을 저장·표시용으로 다듬는다 (줄바꿈 → 공백 한 칸, 배지 접두사·기호 제거). */
     fun cleanRawName(raw: String): String {
         val s = raw.replace(WS, " ").trim()
-        return s.trim { !it.isLetterOrDigit() && it != ' ' }
+        if (s.isEmpty()) return ""
+        val kept = ArrayList<String>()
+        for (tok in s.split(" ")) {
+            val t = tok.trim { !it.isLetterOrDigit() }
+            if (t.isEmpty()) continue
+            val up = t.uppercase(Locale.ROOT)
+            if (NAME_BADGE_TOKENS.contains(up)) continue
+            if (t.endsWith("속성") && t.length <= 4) continue
+            kept.add(t)
+        }
+        var out = kept.joinToString(" ").trim { !it.isLetterOrDigit() && it != ' ' }.trim()
+        if (out.isEmpty()) out = s.trim { !it.isLetterOrDigit() && it != ' ' }
+        var guard = 0
+        while (guard++ < 8) {
+            var cut = false
+            for (w in NAME_BADGE_TOKENS) {
+                if (out.length <= w.length) continue
+                if (!out.startsWith(w, ignoreCase = true)) continue
+                val rest = out.substring(w.length).trim { !it.isLetterOrDigit() && it != ' ' }.trim()
+                if (rest.length >= 2) {
+                    out = rest
+                    cut = true
+                    break
+                }
+            }
+            if (!cut) break
+        }
+        return out.trim { !it.isLetterOrDigit() && it != ' ' }.trim()
     }
 
     /**
@@ -216,29 +258,66 @@ object CookieRankEngine {
     // ---------------------------------------------------------------------
 
     /**
+     * OCR 숫자 토큰 → 정수. OCR 이 큰 '1' 을 I·l·| 로 읽은 경우를 1 로, O·o·Q·D 를 0 으로 보정한다 (v7.4).
+     *  예) "Level I/140" · "Level l/140" → 1
+     */
+    private fun parseIntToken(tok: String): Int? {
+        if (tok.isEmpty()) return null
+        val sb = StringBuilder()
+        for (ch in tok) {
+            when (ch) {
+                'I', 'l', '|' -> sb.append('1')
+                'O', 'o', 'Q', 'D' -> sb.append('0')
+                else -> if (ch.isDigit()) sb.append(ch) else return null
+            }
+        }
+        return sb.toString().toIntOrNull()
+    }
+
+    /**
      * "Level 140/140" · "Level 1 /140" · "1/140" · "Lv.140" · "Lv 140/140" · "레벨 140" → 현재 레벨(1..200).
-     * 못 읽으면 null. (v7.1: "Lv." · "Lv " · "레벨" 표기도 인정)
+     * 못 읽으면 null. (v7.1: "Lv." · "Lv " · "레벨" 표기 인정 / v7.4: "Level I/140" · "Level l/140" · "Leve1 1/140" 보정)
      */
     fun parseLevel(text: String): Int? {
         val flat = flatten(text)
         if (flat.isEmpty()) return null
-        val m = Regex("(?i)(?:level|lv|레벨)\\.?(\\d{1,3})(?:/(\\d{2,3}))?").find(flat)
+        val m = Regex("(?i)(?:level|lv|레벨)\\.?([0-9Il|]{1,3})(?:/([0-9]{2,3}))?").find(flat)
         if (m != null) {
-            val v = m.groupValues[1].toIntOrNull()
+            val v = parseIntToken(m.groupValues[1])
             if (v != null && v in 1..200) return v
         }
-        val m2 = Regex("(\\d{1,3})/(\\d{2,3})").find(flat)
+        // v7.4: OCR 이 "Level" 의 l 을 1 로 읽은 "Leve1 1/140"
+        val m1 = Regex("(?i)leve[l1]\\.?([0-9Il|]{1,3})(?:/([0-9]{2,3}))?").find(flat)
+        if (m1 != null) {
+            val v = parseIntToken(m1.groupValues[1])
+            if (v != null && v in 1..200) return v
+        }
+        val m2 = Regex("(?<![A-Za-z가-힣])([0-9Il|]{1,3})/([0-9]{2,3})").find(flat)
         if (m2 != null) {
-            val v = m2.groupValues[1].toIntOrNull()
+            val v = parseIntToken(m2.groupValues[1])
             if (v != null && v in 1..200) return v
         }
-        val m3 = Regex("(?i)(?:level|lv|레벨)\\.?(\\d{1,3})").find(flat)
+        val m3 = Regex("(?i)(?:level|lv|레벨)\\.?([0-9Il|]{1,3})").find(flat)
         if (m3 != null) {
-            val v = m3.groupValues[1].toIntOrNull()
+            val v = parseIntToken(m3.groupValues[1])
             if (v != null && v in 1..200) return v
         }
         return null
     }
+
+    /**
+     * v7.4: 쿠키 상세 Level 글씨 이진화 기준 (실측 1000325894 · 955×2048).
+     *  - 글씨: 흰색 '1' (250,255,250) 과 밝은 하늘색 'Level'·'/140' (3,193,193)
+     *  - 배경: 어두운 청록 (0,110,128) · (0,84,103) — 최대 B 146
+     *  → G·B 가 모두 165 이상이면 글씨(밝은 하늘색·흰색), 아니면 배경.
+     */
+    fun isLevelTextPixel(r: Int, g: Int, b: Int): Boolean =
+        (g >= 165 && b >= 165) || (r >= 170 && g >= 170 && b >= 170)
+
+    /** v7.4: 백업에서 한 마리를 못 읽어 건너뛸 때, 연속 몇 마리 실패하면 안전 중단할지 */
+    const val BACKUP_MAX_FAIL_STREAK = 3
+
+    fun shouldStopBackupAfterFailures(failStreak: Int): Boolean = failStreak >= BACKUP_MAX_FAIL_STREAK
 
     /**
      * "30.27M" · "15.33M" · "87.82G" · "1.2B" · "350K" · "12,345" 같은 글자 → 숫자.

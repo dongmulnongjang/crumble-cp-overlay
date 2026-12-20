@@ -7,9 +7,9 @@ import java.util.Locale
  *
  *  흐름 (실측 영상 69초 · 420×902 프레임 1fps · 끝 구간 320×687 4fps):
  *    ① 길드 토벌전 입장(로비) 화면: "길드 토벌전 / 개인 랭킹 / 길드 랭킹 / 도전하기!" → 도전하기! 탭
- *    ② 전투(약 60초): "START!" 배너 뒤 자동 전투 → 2.5초 간격으로 화면 판별하며 조용히 대기
- *    ③ "BATTLE OVER!" 결과 화면(최종 점수 카운트 애니메이션) → 약 1.1초 기다렸다가
- *       아래 가운데 주황 X 탭 → 길드 토벌전 로비 복귀 확인 → 다시 도전하기! …
+ *    ② 전투(약 60초): "START!" 배너 뒤 자동 전투 → 2.0초 간격으로 화면 판별하며 조용히 대기 (v7.4: 2.5→2.0초)
+ *    ③ "BATTLE OVER!" 결과 화면(최종 점수 카운트 애니메이션) → 약 0.6초 기다렸다가 (v7.4: 1.1→0.6초, X 버튼은 e_03 에서 이미 보임)
+ *       아래 가운데 주황 X 탭 → 0.45초 뒤 (v7.4: 0.9→0.45초) 길드 토벌전 로비 복귀 확인 → 다시 도전하기! …
  *
  *  - 판단은 화면 글자(고정 UI 문구)와 화면 위치(OCR 박스·탭 비율)로만 한다.
  *    닉네임·계정값·길드원 이름은 전혀 쓰지 않는다.
@@ -58,10 +58,10 @@ object GuildRaidBotEngine {
     const val TICK_MS = 5000L
     const val INTERVAL_MS = 15000L
     const val AFTER_TAP_MS = 1200L        // 도전하기! 탭 → 전투 시작(START!)·로딩
-    const val BATTLE_POLL_MS = 2500L      // 전투 중 2.5초 간격 화면 판별
-    const val BATTLE_MAX_POLLS = 40       // 40 × 2.5초 = 100초
-    const val RESULT_SETTLE_MS = 1100L    // BATTLE OVER! 인식 → 점수 카운트 완료·X 표시 보장 (1.0~1.2초)
-    const val AFTER_CLOSE_MS = 900L       // X 탭 → 길드 토벌전 로비 복귀
+    const val BATTLE_POLL_MS = 2000L      // 전투 중 2.0초 간격 화면 판별 (v7.4: 2.5→2.0초)
+    const val BATTLE_MAX_POLLS = 50       // 50 × 2.0초 = 100초 (최대 대기 시간 유지)
+    const val RESULT_SETTLE_MS = 600L     // BATTLE OVER! 인식 → X 버튼 표시 보장 (v7.4: 1.1→0.6초 · e_03 에서 이미 보임)
+    const val AFTER_CLOSE_MS = 450L       // X 탭 → 길드 토벌전 로비 복귀 확인 (v7.4: 0.9→0.45초)
     const val CLOSE_RETRY_MS = 700L       // 결과 화면이 그대로일 때 다시 X 탭까지
     const val START_MISS_MS = 800L        // 화면이 아직 안 잡힐 때 다시 판별
     const val CLOSE_MISS_MS = 700L        // 로비/전환 화면 확인 재대기
