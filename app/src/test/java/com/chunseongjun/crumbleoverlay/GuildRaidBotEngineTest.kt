@@ -203,6 +203,90 @@ fun main() {
             near(G.SCORE_Y0.toDouble(), 0.93) && near(G.SCORE_Y1.toDouble(), 1.05) &&
             G.SCORE_Y0 < 0.953 && G.SCORE_Y1 > 1.019 && G.SCORE_Y1 < 1.17 && G.RESULT_SCORE_MIN == 1_000_000L)
 
+    // ---- 11. v7.7 회차별 점수 기록 · 최저 · 전체 목록 · 기록 복사 ----
+    t("min v7.7: 첫 기록(이전 0판) → score", G.nextMinScore(0L, 0, 352475570L) == 352475570L)
+    t("min v7.7: 더 작은 점수 → 최저 갱신", G.nextMinScore(352475570L, 1, 340000000L) == 340000000L)
+    t("min v7.7: 더 큰 점수 → 최저 유지", G.nextMinScore(352475570L, 2, 370950820L) == 352475570L)
+    t("min v7.7: 같은 점수 → 그대로 · 0 이하 무시",
+        G.nextMinScore(352475570L, 2, 352475570L) == 352475570L && G.nextMinScore(352475570L, 2, 0L) == 352475570L)
+    t("min v7.7: 판 수 0 인데 이전 최저가 남아 있으면 score 로 초기화",
+        G.nextMinScore(100L, 0, 352475570L) == 352475570L)
+
+    val tA = 1797747480000L // 2026-12-20 15:18 KST
+    val tB = 1797747600000L // 15:20
+    val tC = 1797747720000L // 15:22
+    t("history v7.7: 빈 문자열 → 빈 목록 · formatHistoryText → '아직 기록된 점수가 없어요.'",
+        G.parseHistory("").isEmpty() && G.parseHistory("\n  \n").isEmpty() &&
+            G.formatHistoryText(emptyList()) == "아직 기록된 점수가 없어요.")
+    t("history v7.7: 'epoch:score' 줄 파싱 · 오래된 것부터 순서 유지",
+        G.parseHistory("$tA:340000000\n$tB:352475570\n$tC:370950820") ==
+            listOf(
+                GuildRaidBotEngine.ScoreEntry(tA, 340000000L),
+                GuildRaidBotEngine.ScoreEntry(tB, 352475570L),
+                GuildRaidBotEngine.ScoreEntry(tC, 370950820L)
+            ))
+    t("history v7.7: 깨진 줄·음수·0점·콜론 없는 줄·공백/CRLF 는 건너뛰고 안전 파싱",
+        G.parseHistory("garbage\n12345\n$tA:\n:500\n$tA:0\n$tA:-5\n  $tB:352475570 \r\n\n$tC : 370950820") ==
+            listOf(
+                GuildRaidBotEngine.ScoreEntry(tB, 352475570L),
+                GuildRaidBotEngine.ScoreEntry(tC, 370950820L)
+            ))
+    t("history v7.7: encodeHistory → parseHistory 왕복 동일",
+        G.parseHistory(G.encodeHistory(G.parseHistory("$tA:340000000\n$tB:352475570"))) ==
+            listOf(GuildRaidBotEngine.ScoreEntry(tA, 340000000L), GuildRaidBotEngine.ScoreEntry(tB, 352475570L)))
+    t("history v7.7: appendHistory 1건 추가",
+        G.appendHistory("$tA:340000000", GuildRaidBotEngine.ScoreEntry(tB, 352475570L)) ==
+            "$tA:340000000\n$tB:352475570")
+    t("history v7.7: appendHistory 205건 → 최신 200건만 (HISTORY_MAX 200 · 가장 오래된 5건 버림)",
+        G.HISTORY_MAX == 200 && run {
+            var raw = ""
+            for (i in 1..205) raw = G.appendHistory(raw, GuildRaidBotEngine.ScoreEntry(1000L + i, 100000000L + i))
+            val h = G.parseHistory(raw)
+            h.size == 200 && h.first().score == 100000006L && h.last().score == 100000205L &&
+                raw.lines().size == 200
+        })
+    t("history v7.7: parseHistory 250줄 → 최신 200건 · encodeHistory 300건 → 200줄",
+        run {
+            val many = (1..250).joinToString("\n") { "${1000 + it}:${100000000 + it}" }
+            val p = G.parseHistory(many)
+            val e = G.encodeHistory((1..300).map { GuildRaidBotEngine.ScoreEntry(1000L + it, 100000000L + it) })
+            p.size == 200 && p.first().score == 100000051L &&
+                e.lines().size == 200 && e.lines().first() == "1101:100000101" && e.lines().last() == "1300:100000300"
+        })
+    t("history v7.7: v7.6 데이터(기록 키 없음 = 빈 문자열) → 빈 목록 · formatHistoryText 안내",
+        G.parseHistory("").isEmpty() && G.formatHistoryText(G.parseHistory("")) == "아직 기록된 점수가 없어요.")
+    t("time v7.7: formatTimeHHmm KST — 15:18 / 15:20 / 15:22 · 자정 넘김",
+        G.formatTimeHHmm(tA) == "15:18" && G.formatTimeHHmm(tB) == "15:20" && G.formatTimeHHmm(tC) == "15:22" &&
+            G.formatTimeHHmm(86_400_000L - 30 * 60_000L) == "08:30")
+    val hist3 = listOf(
+        GuildRaidBotEngine.ScoreEntry(tA, 340000000L),
+        GuildRaidBotEngine.ScoreEntry(tB, 352475570L),
+        GuildRaidBotEngine.ScoreEntry(tC, 370950820L)
+    )
+    t("formatHistoryText v7.7: 최신이 맨 위 · 회차 번호는 오래된 것부터 #1",
+        G.formatHistoryText(hist3) ==
+            "#3  370,950,820  (15:22)\n#2  352,475,570  (15:20)\n#1  340,000,000  (15:18)")
+    t("formatHistoryText v7.7: 1건이면 '#1  352,475,570  (15:20)'",
+        G.formatHistoryText(listOf(GuildRaidBotEngine.ScoreEntry(tB, 352475570L))) == "#1  352,475,570  (15:20)")
+    val copy3 = G.formatStatsCopyText(3, 340000000L + 352475570L + 370950820L, 370950820L, 370950820L, 340000000L, hist3)
+    t("formatStatsCopyText v7.7: 판 수·평균·최고·최저·최근 + 회차별 전체 기록 (평문 · ** 없음)",
+        copy3 == "길드 토벌전 기록\n판 수: 3판\n평균: 354,475,463\n최고: 370,950,820\n최저: 340,000,000\n최근: 370,950,820\n\n회차별 기록\n#3  370,950,820  (15:22)\n#2  352,475,570  (15:20)\n#1  340,000,000  (15:18)" &&
+            "**" !in copy3)
+    t("formatStatsCopyText v7.7: 기록 없음(0판) → '아직 기록된 점수가 없어요.'",
+        G.formatStatsCopyText(0, 0L, 0L, 0L, 0L, emptyList()) == "아직 기록된 점수가 없어요.")
+    t("formatStatsCopyText v7.7: v7.6 이전 데이터(판 수는 있고 기록 목록만 없음) → 통계는 그대로 · 회차별 기록 안내",
+        run {
+            val s = G.formatStatsCopyText(2, 352475570L + 370950820L, 370950820L, 370950820L, 0L, emptyList())
+            s.contains("판 수: 2판") && s.contains("평균: 361,713,195") && s.contains("최고: 370,950,820") &&
+                s.contains("최저: -") && s.contains("최근: 370,950,820") && s.contains("v7.7 이전 기록")
+        })
+    t("reset v7.7: 초기화 후 상태(빈 기록) — 표시 문구와 복사 문구 모두 빈 기록 안내",
+        G.formatHistoryText(G.parseHistory(G.encodeHistory(emptyList()))) == "아직 기록된 점수가 없어요." &&
+            G.formatStatsCopyText(0, 0L, 0L, 0L, 0L, emptyList()) == "아직 기록된 점수가 없어요." &&
+            G.encodeHistory(emptyList()) == "")
+    t("speed v7.7: 기존 토벌전 속도 상수 무변경 (AFTER_TAP 1200 · BATTLE_POLL 2000 · RESULT_SETTLE 600 · AFTER_CLOSE 450)",
+        G.AFTER_TAP_MS == 1200L && G.BATTLE_POLL_MS == 2000L && G.RESULT_SETTLE_MS == 600L && G.AFTER_CLOSE_MS == 450L)
+
     println()
     println("GuildRaidBotEngine tests: passed=$passed failed=$failed")
     if (failed > 0) {

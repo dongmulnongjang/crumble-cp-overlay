@@ -94,6 +94,9 @@ object Prefs {
     const val KEY_GUILD_RAID_SCORE_COUNT = "guild_raid_score_count"   // 점수를 기록한 판 수 (Int)
     const val KEY_GUILD_RAID_SCORE_LAST = "guild_raid_score_last"     // 최근 점수 (Long)
     const val KEY_GUILD_RAID_SCORE_MAX = "guild_raid_score_max"       // 최고 점수 (Long)
+    // ---- v7.7: 최저 점수 + 회차별 전체 기록 (최대 200건, 한 줄에 epochMillis:score) ----
+    const val KEY_GUILD_RAID_SCORE_MIN = "guild_raid_score_min"         // 최저 점수 (Long, 0 = 아직 없음)
+    const val KEY_GUILD_RAID_SCORE_HISTORY = "guild_raid_score_history" // 회차별 기록 (오래된 것부터, 최대 200건)
     const val DEFAULT_GUILD_RAID_STATUS = "대기 중"
 
     const val DEFAULT_BOSS_MOVE_MS = 2000L
@@ -478,30 +481,67 @@ object Prefs {
 
     fun guildRaidScoreMax(p: SharedPreferences): Long = p.getLong(KEY_GUILD_RAID_SCORE_MAX, 0L)
 
-    /** 점수 하나를 누적 기록하고 새 판 수를 돌려준다. */
-    fun addGuildRaidScore(p: SharedPreferences, score: Long): Int {
+    /** v7.7: 최저 점수 (0 = 아직 기록 없음) */
+    fun guildRaidScoreMin(p: SharedPreferences): Long = p.getLong(KEY_GUILD_RAID_SCORE_MIN, 0L)
+
+    /** v7.7: 회차별 기록 저장 문자열 ("epochMillis:score" 줄, 오래된 것부터) */
+    fun guildRaidScoreHistoryRaw(p: SharedPreferences): String =
+        p.getString(KEY_GUILD_RAID_SCORE_HISTORY, "") ?: ""
+
+    /** v7.7: 회차별 점수 목록 (깨진 줄은 건너뛰고 최신 200건, 오래된 것부터) */
+    fun guildRaidScoreHistory(p: SharedPreferences): List<GuildRaidBotEngine.ScoreEntry> =
+        GuildRaidBotEngine.parseHistory(guildRaidScoreHistoryRaw(p))
+
+    /**
+     * v7.7: 점수 하나를 누적 기록하고 새 판 수를 돌려준다.
+     *  합 · 판 수 · 최근 · 최고 · 최저 · 회차별 기록을 한 번에 갱신한다 (최대 200건).
+     */
+    fun recordGuildRaidScore(
+        p: SharedPreferences,
+        score: Long,
+        timestampMs: Long = System.currentTimeMillis()
+    ): Int {
         if (score <= 0L) return guildRaidScoreCount(p)
         val prevCount = guildRaidScoreCount(p)
         val prevSum = guildRaidScoreSum(p)
         val prevMax = guildRaidScoreMax(p)
+        val prevMin = guildRaidScoreMin(p)
         val nextCount = prevCount + 1
         val nextSum = if (prevSum > Long.MAX_VALUE - score) Long.MAX_VALUE else prevSum + score
+        val nextMin = GuildRaidBotEngine.nextMinScore(prevMin, prevCount, score)
+        val nextHistory = GuildRaidBotEngine.appendHistory(
+            guildRaidScoreHistoryRaw(p),
+            GuildRaidBotEngine.ScoreEntry(timestampMs, score)
+        )
         p.edit()
             .putLong(KEY_GUILD_RAID_SCORE_SUM, nextSum)
             .putInt(KEY_GUILD_RAID_SCORE_COUNT, nextCount)
             .putLong(KEY_GUILD_RAID_SCORE_LAST, score)
             .putLong(KEY_GUILD_RAID_SCORE_MAX, Math.max(prevMax, score))
+            .putLong(KEY_GUILD_RAID_SCORE_MIN, nextMin)
+            .putString(KEY_GUILD_RAID_SCORE_HISTORY, nextHistory)
             .apply()
         return nextCount
     }
 
-    /** 점수 기록만 초기화한다 (사용자가 '기록 초기화' 를 눌렀을 때만). 완료 횟수·상태는 그대로. */
-    fun resetGuildRaidScoreStats(p: SharedPreferences) {
+    /** v7.6 호환 이름 (v7.7 기록도 함께 갱신) */
+    fun addGuildRaidScore(p: SharedPreferences, score: Long): Int = recordGuildRaidScore(p, score)
+
+    /**
+     * v7.7: 토벌전 점수 기록(합·판 수·최근·최고·최저·회차별 기록)을 전부 초기화한다.
+     *  사용자가 '기록 초기화' 를 눌렀을 때만 불린다. 완료 횟수·상태는 그대로.
+     */
+    fun clearGuildRaidStats(p: SharedPreferences) {
         p.edit()
             .putLong(KEY_GUILD_RAID_SCORE_SUM, 0L)
             .putInt(KEY_GUILD_RAID_SCORE_COUNT, 0)
             .putLong(KEY_GUILD_RAID_SCORE_LAST, 0L)
             .putLong(KEY_GUILD_RAID_SCORE_MAX, 0L)
+            .putLong(KEY_GUILD_RAID_SCORE_MIN, 0L)
+            .putString(KEY_GUILD_RAID_SCORE_HISTORY, "")
             .apply()
     }
+
+    /** v7.6 호환 이름 (v7.7 최저·기록까지 전부 초기화) */
+    fun resetGuildRaidScoreStats(p: SharedPreferences) = clearGuildRaidStats(p)
 }

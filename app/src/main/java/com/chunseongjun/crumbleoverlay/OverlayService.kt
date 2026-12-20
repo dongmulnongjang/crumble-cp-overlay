@@ -6886,10 +6886,12 @@ class OverlayService : Service() {
         grScoreRecordedForRun = true
         val count = Prefs.addGuildRaidScore(prefs, score)
         val avg = GuildRaidBotEngine.averageScore(Prefs.guildRaidScoreSum(prefs), count)
+        val minScore = Prefs.guildRaidScoreMin(prefs)
         diag(
             "토벌전",
             "점수 기록 #" + count + ": " + GuildRaidBotEngine.formatScore(score) +
-                " · 평균 " + GuildRaidBotEngine.formatScore(avg) + " (" + source + ")"
+                " · 평균 " + GuildRaidBotEngine.formatScore(avg) +
+                " · 최저 " + GuildRaidBotEngine.formatScore(minScore) + " (" + source + ")"
         )
         refreshOverlay()
     }

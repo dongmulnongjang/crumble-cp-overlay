@@ -46,6 +46,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvPermission: TextView
     private lateinit var tvRunning: TextView
     private lateinit var tvSeason: TextView
+    // v7.7: 권한 설정 1단계 → 2단계 → 3단계 카드
+    private lateinit var tvStep1Badge: TextView
+    private lateinit var tvStep2Badge: TextView
+    private lateinit var tvStep3Badge: TextView
+    private lateinit var btnStep2Details: Button
     private lateinit var tvStage: TextView
     private lateinit var tvDetected: TextView
     private lateinit var tvTestResult: TextView
@@ -102,11 +107,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnArenaStop: Button
     private var updatingArenaUi = false
 
-    // 길드 토벌전 자동 재도전 (v7.3 · v7.6 점수 기록) 카드
+    // 길드 토벌전 자동 재도전 (v7.3 · v7.6 점수 기록 · v7.7 회차별 기록) 카드
     private lateinit var switchGuildRaidAuto: SwitchCompat
     private lateinit var tvGuildRaidStatus: TextView
     private lateinit var btnGuildRaidStop: Button
     private lateinit var btnGuildRaidResetStats: Button
+    private lateinit var btnGuildRaidCopyStats: Button
+    private lateinit var svGuildRaidHistory: ScrollView
+    private lateinit var tvGuildRaidHistory: TextView
 
     // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6) 카드
     private lateinit var switchCrumbleDungeonAuto: SwitchCompat
@@ -311,6 +319,10 @@ class MainActivity : AppCompatActivity() {
         tvPermission = findViewById(R.id.tvPermission)
         tvRunning = findViewById(R.id.tvRunning)
         tvSeason = findViewById(R.id.tvSeason)
+        tvStep1Badge = findViewById(R.id.tvStep1Badge)
+        tvStep2Badge = findViewById(R.id.tvStep2Badge)
+        tvStep3Badge = findViewById(R.id.tvStep3Badge)
+        btnStep2Details = findViewById(R.id.btnStep2Details)
         tvStage = findViewById(R.id.tvStage)
         tvDetected = findViewById(R.id.tvDetected)
         tvTestResult = findViewById(R.id.tvTestResult)
@@ -362,11 +374,14 @@ class MainActivity : AppCompatActivity() {
         tvArenaStatus = findViewById(R.id.tvArenaStatus)
         btnArenaStop = findViewById(R.id.btnArenaStop)
 
-        // 길드 토벌전 자동 재도전 (v7.3 · v7.6 점수 기록) 카드
+        // 길드 토벌전 자동 재도전 (v7.3 · v7.6 점수 기록 · v7.7 회차별 기록) 카드
         switchGuildRaidAuto = findViewById(R.id.switchGuildRaidAuto)
         tvGuildRaidStatus = findViewById(R.id.tvGuildRaidStatus)
         btnGuildRaidStop = findViewById(R.id.btnGuildRaidStop)
         btnGuildRaidResetStats = findViewById(R.id.btnGuildRaidResetStats)
+        btnGuildRaidCopyStats = findViewById(R.id.btnGuildRaidCopyStats)
+        svGuildRaidHistory = findViewById(R.id.svGuildRaidHistory)
+        tvGuildRaidHistory = findViewById(R.id.tvGuildRaidHistory)
 
         // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6) 카드
         switchCrumbleDungeonAuto = findViewById(R.id.switchCrumbleDungeonAuto)
@@ -401,6 +416,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnAccessibility).setOnClickListener { openAccessibilitySettings() }
+        btnStep2Details.setOnClickListener { openAppDetailsSettings() }
         findViewById<Button>(R.id.btnBossMinus).setOnClickListener {
             stepBossMove(-Prefs.STEP_BOSS_MOVE_MS)
         }
@@ -484,6 +500,7 @@ class MainActivity : AppCompatActivity() {
         switchGuildRaidAuto.setOnCheckedChangeListener(guildRaidSwitchListener)
         btnGuildRaidStop.setOnClickListener { stopGuildRaid() }
         btnGuildRaidResetStats.setOnClickListener { resetGuildRaidScoreStats() }
+        btnGuildRaidCopyStats.setOnClickListener { onGuildRaidCopyStatsClicked() }
 
         // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6)
         switchCrumbleDungeonAuto.setOnCheckedChangeListener(crumbleDungeonSwitchListener)
@@ -551,6 +568,12 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         updateUi()
+    }
+
+    /** v7.7: 설정 화면에서 돌아오면 1단계·2단계·3단계 배지를 바로 갱신한다 */
+    override fun onResume() {
+        super.onResume()
+        if (::prefs.isInitialized) updateUi()
     }
 
     override fun onStop() {
@@ -627,6 +650,36 @@ class MainActivity : AppCompatActivity() {
                     "설정 > 접근성 > 설치된 서비스에서 '동물농장 편해져라 얍'을 켜 주세요.",
                     Toast.LENGTH_LONG
                 ).show()
+            }
+        }
+    }
+
+    /** v7.7: 2단계 · 제한된 설정 허용을 위해 이 앱의 '앱 정보' 화면을 연다 (APK 설치 시에만 필요) */
+    private fun openAppDetailsSettings() {
+        try {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+            Toast.makeText(
+                this,
+                "앱 정보 화면 오른쪽 위 ⋮ → '제한된 설정 허용'을 눌러 주세요.",
+                Toast.LENGTH_LONG
+            ).show()
+        } catch (t: Throwable) {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS))
+            } catch (t2: Throwable) {
+                try {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                } catch (t3: Throwable) {
+                    Toast.makeText(
+                        this,
+                        "설정 > 앱 > 동물농장 편해져라 얍 > 오른쪽 위 ⋮ > 제한된 설정 허용을 눌러 주세요.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }
@@ -748,7 +801,7 @@ class MainActivity : AppCompatActivity() {
         if (!prefs.getBoolean(Prefs.KEY_RUNNING, false)) {
             Toast.makeText(
                 this,
-                "먼저 2단계 '화면 인식 시작'을 눌러 주세요.",
+                "먼저 '화면 인식 시작' 버튼을 눌러 주세요.",
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -787,7 +840,7 @@ class MainActivity : AppCompatActivity() {
         if (!prefs.getBoolean(Prefs.KEY_RUNNING, false)) {
             Toast.makeText(
                 this,
-                "먼저 2단계 '화면 인식 시작'을 눌러 주세요.",
+                "먼저 '화면 인식 시작' 버튼을 눌러 주세요.",
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -838,7 +891,7 @@ class MainActivity : AppCompatActivity() {
         if (!prefs.getBoolean(Prefs.KEY_RUNNING, false)) {
             Toast.makeText(
                 this,
-                "먼저 2단계 '화면 인식 시작'을 눌러 주세요.",
+                "먼저 '화면 인식 시작' 버튼을 눌러 주세요.",
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -893,6 +946,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** v7.7: 토벌전 판 수·평균·최고·최저·최근 + 회차별 전체 기록을 카톡 붙여넣기용 평문으로 복사 */
+    private fun onGuildRaidCopyStatsClicked() {
+        val count = Prefs.guildRaidScoreCount(prefs)
+        if (count <= 0 || Prefs.guildRaidScoreLast(prefs) <= 0L) {
+            Toast.makeText(this, getString(R.string.guild_raid_copy_empty_toast), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val text = GuildRaidBotEngine.formatStatsCopyText(
+            count,
+            Prefs.guildRaidScoreSum(prefs),
+            Prefs.guildRaidScoreLast(prefs),
+            Prefs.guildRaidScoreMax(prefs),
+            Prefs.guildRaidScoreMin(prefs),
+            Prefs.guildRaidScoreHistory(prefs)
+        )
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("토벌전 기록", text))
+            Toast.makeText(this, getString(R.string.guild_raid_copy_toast), Toast.LENGTH_LONG).show()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "복사에 실패했어요: " + t.message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     /** v7.6: 토벌전 점수 기록(누적 판 수·평균·최근·최고)만 초기화한다. 사용자가 버튼을 눌렀을 때만 지워진다. */
     private fun resetGuildRaidScoreStats() {
         val prevCount = Prefs.guildRaidScoreCount(prefs)
@@ -929,7 +1006,7 @@ class MainActivity : AppCompatActivity() {
         if (!prefs.getBoolean(Prefs.KEY_RUNNING, false)) {
             Toast.makeText(
                 this,
-                "먼저 2단계 '화면 인식 시작'을 눌러 주세요.",
+                "먼저 '화면 인식 시작' 버튼을 눌러 주세요.",
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -1107,6 +1184,15 @@ class MainActivity : AppCompatActivity() {
             tvPermission.setTextColor(0xFFF87171.toInt())
         }
 
+        // ---- v7.7: 권한 설정 1단계 배지 ----
+        if (overlayOk) {
+            tvStep1Badge.text = getString(R.string.perm_badge_done)
+            tvStep1Badge.setTextColor(0xFF4ADE80.toInt())
+        } else {
+            tvStep1Badge.text = getString(R.string.perm_badge_need)
+            tvStep1Badge.setTextColor(0xFFF87171.toInt())
+        }
+
         val running = prefs.getBoolean(Prefs.KEY_RUNNING, false)
         if (running) {
             tvRunning.text = "🟢 화면 인식: 실행 중"
@@ -1196,6 +1282,23 @@ class MainActivity : AppCompatActivity() {
                 tvAccessibility.text = "❌ 접근성 서비스: 아직 허용 안 됨"
                 tvAccessibility.setTextColor(0xFFF87171.toInt())
             }
+        }
+        // ---- v7.7: 권한 설정 2단계 · 3단계 배지 ----
+        // 안드로이드가 '제한된 설정 허용' 완료 여부를 직접 알려 주지 않으므로,
+        // 접근성(3단계)까지 켜졌으면 2단계도 완료로 본다. 꺼져 있으면 안내 확인.
+        if (accEnabled) {
+            tvStep2Badge.text = getString(R.string.perm_badge_done)
+            tvStep2Badge.setTextColor(0xFF4ADE80.toInt())
+        } else {
+            tvStep2Badge.text = getString(R.string.perm_badge_guide)
+            tvStep2Badge.setTextColor(0xFFFBBF24.toInt())
+        }
+        if (accEnabled) {
+            tvStep3Badge.text = getString(R.string.perm_badge_done)
+            tvStep3Badge.setTextColor(0xFF4ADE80.toInt())
+        } else {
+            tvStep3Badge.text = getString(R.string.perm_badge_need)
+            tvStep3Badge.setTextColor(0xFFF87171.toInt())
         }
         switchBossAuto.setOnCheckedChangeListener(null)
         switchBossAuto.isChecked = Prefs.isBossAutoMoveEnabled(prefs)
@@ -1293,7 +1396,7 @@ class MainActivity : AppCompatActivity() {
 
         tvArenaStatus.text = "최근 상태: " + Prefs.arenaStatus(prefs)
 
-        // ---- 길드 토벌전 자동 재도전 (v7.3 · v7.6 점수 기록) 카드 ----
+        // ---- 길드 토벌전 자동 재도전 (v7.3 · v7.6 점수 기록 · v7.7 회차별 기록) 카드 ----
         switchGuildRaidAuto.setOnCheckedChangeListener(null)
         switchGuildRaidAuto.isChecked = Prefs.isGuildRaidEnabled(prefs)
         switchGuildRaidAuto.setOnCheckedChangeListener(guildRaidSwitchListener)
@@ -1301,16 +1404,22 @@ class MainActivity : AppCompatActivity() {
         val grScoreLast = Prefs.guildRaidScoreLast(prefs)
         val grScoreSum = Prefs.guildRaidScoreSum(prefs)
         val grScoreMax = Prefs.guildRaidScoreMax(prefs)
+        val grScoreMin = Prefs.guildRaidScoreMin(prefs)
+        val grScoreHistory = Prefs.guildRaidScoreHistory(prefs)
         val grHasScore = grScoreCount > 0 && grScoreLast > 0L
         val grAvgText = if (grHasScore) GuildRaidBotEngine.formatScore(GuildRaidBotEngine.averageScore(grScoreSum, grScoreCount)) else "-"
         val grLastText = if (grHasScore) GuildRaidBotEngine.formatScore(grScoreLast) else "-"
         val grMaxText = if (grHasScore) GuildRaidBotEngine.formatScore(grScoreMax) else "-"
+        val grMinText = if (grHasScore && grScoreMin > 0L) GuildRaidBotEngine.formatScore(grScoreMin) else "-"
         tvGuildRaidStatus.text = "최근 상태: " + Prefs.guildRaidStatus(prefs) +
             "\n" + getString(R.string.guild_raid_count_label) + ": " + Prefs.guildRaidCount(prefs) + "회" +
             "\n" + getString(R.string.guild_raid_score_count_label) + ": " + grScoreCount + "판" +
             "\n" + getString(R.string.guild_raid_score_avg_label) + ": " + grAvgText +
-            "\n" + getString(R.string.guild_raid_score_last_label) + ": " + grLastText +
-            "\n" + getString(R.string.guild_raid_score_max_label) + ": " + grMaxText
+            "\n" + getString(R.string.guild_raid_score_max_label) + ": " + grMaxText +
+            "\n" + getString(R.string.guild_raid_score_min_label) + ": " + grMinText +
+            "\n" + getString(R.string.guild_raid_score_last_label) + ": " + grLastText
+        tvGuildRaidHistory.text = GuildRaidBotEngine.formatHistoryText(grScoreHistory)
+        svGuildRaidHistory.post { svGuildRaidHistory.fullScroll(View.FOCUS_UP) }
 
         // ---- 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6) 카드 ----
         switchCrumbleDungeonAuto.setOnCheckedChangeListener(null)

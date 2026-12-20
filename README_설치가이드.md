@@ -71,10 +71,12 @@
 ## 3. 앱 사용 순서 (한 번만 허용하면 계속 써요)
 
 1. **동물농장 편해져라 얍** 앱을 열어요.
-2. **"1단계: 다른 앱 위에 표시 허용"** 버튼을 눌러요.
-   - 설정 화면이 열리면 **허용** 스위치를 켜고 뒤로 돌아와요.
-   - 앱 화면에 "✅ 다른 앱 위에 표시: 허용됨" 이라고 나오면 성공!
-3. **"2단계: 화면 인식 시작"** 버튼을 눌러요.
+2. 맨 위 **권한 설정 3단계** 카드에서 **1 → 2 → 3 순서대로** 눌러요. (길드원에게도 그대로 알려 주세요)
+   - **1단계 · 다른 앱 위에 표시** — 설정 화면이 열리면 **허용** 스위치를 켜고 뒤로 돌아와요. 돌아오면 배지가 **✅ 완료** 로 바뀌어요.
+   - **2단계 · 제한된 설정 허용** — `APK로 설치한 경우에만 필요해요. 앱 정보 → 오른쪽 위 ⋮ → 제한된 설정 허용`. 버튼을 누르면 앱 정보 화면이 열려요. (3단계 접근성이 켜지면 함께 **✅ 완료** 로 표시돼요)
+   - **3단계 · 접근성 권한 켜기** — `설치된 앱 → 동물농장 편해져라 얍 → 사용 안 함 → 켜기`. 버튼을 누르면 접근성 설정이 열려요.
+   - 앱으로 돌아오면 1·2·3단계 배지가 **자동으로 갱신**돼요.
+3. **"화면 인식 시작"** 버튼을 눌러요.
    - 처음 한 번 "알림 보내기 허용" 창이 뜨면 **허용** 을 눌러요.
    - 이어서 "화면 공유/화면 캡처" 확인 창이 뜨면 **지금 화면 공유 시작** 을 눌러요.
 4. 쿠키런: 크럼블을 켜고 전투를 해요.
@@ -542,6 +544,34 @@
 
 ---
 
+## 3-15. v7.7 — 토벌전 회차별 점수 전체 보기 · 최저 점수 · `기록 복사` + 권한 설정 3단계 카드
+
+- **① 길드 토벌전 회차별 점수 목록 + `최저` + `기록 복사`**
+  - 앱 메인의 `길드 토벌전 자동 재도전` 카드 요약에 **`최저 점수`** 가 추가돼요: `누적 판 수 / 평균 점수 / 최고 점수 / 최저 점수 / 최근 점수`.
+  - 카드 안에 **회차별 점수 목록**(고정 높이 스크롤 박스)이 생겨요. 최신 판이 맨 위, 회차 번호는 오래된 것부터 `#1` 이에요.
+    - 예: `#3  370,950,820  (15:22)` · `#2  352,475,570  (15:20)` · `#1  340,000,000  (15:18)`
+    - 기록이 아직 없으면 `아직 기록된 점수가 없어요.` 로 보여요.
+  - `기록 초기화` 옆에 **`기록 복사`** 버튼이 생겨요. 누르면 판 수 · 평균 · 최고 · 최저 · 최근 + 회차별 전체 기록이 **카톡에 붙여넣기 좋은 평문**으로 클립보드에 복사돼요.
+  - 회차별 기록은 **최대 200판**까지 보관하고(오래된 것부터 자동으로 버림), v7.6 에서 쌓아 둔 누적 판 수·평균·최고 기록과 충돌하지 않아요. `기록 초기화` 를 누르면 합·판 수·최근·최고·최저·회차별 기록이 모두 0/빈 값으로 돌아가요.
+  - 오버레이의 `N판 · 평균 X · 최근 Y` 한 줄과 **토벌전 속도(2초 컷 재도전)** 는 그대로예요.
+  - 진단 로그: `[토벌전] 점수 기록 #N: 352,475,570 · 평균 361,713,195 · 최저 340,000,000 (결과 크롭)`
+- **② 권한 설정 1단계 → 2단계 → 3단계 카드**
+  - 앱 맨 위가 **`권한 설정 3단계 (순서대로 톡톡)`** 카드로 바뀌었어요. 길드원에게 그대로 설명해 주면 돼요.
+    1. **1단계 · 다른 앱 위에 표시** — 버튼을 누르면 설정이 열려요. 켜고 돌아오면 배지가 `✅ 완료` 로 바뀌어요.
+    2. **2단계 · 제한된 설정 허용** — `APK로 설치한 경우에만 필요해요. 앱 정보 → 오른쪽 위 ⋮ → 제한된 설정 허용`. 버튼을 누르면 이 앱의 **앱 정보** 화면이 열려요.
+       - 안드로이드가 `제한된 설정 허용` 완료 여부를 직접 알려 주지 않아서, **3단계 접근성이 켜져 있으면 `✅ 완료`, 꺼져 있으면 `안내 확인`** 으로 표시돼요.
+    3. **3단계 · 접근성 권한 켜기** — `설치된 앱 → 동물농장 편해져라 얍 → 사용 안 함 → 켜기`. 버튼을 누르면 접근성 설정이 열려요.
+  - 앱으로 돌아오면(`onResume`) 1단계/3단계 완료 배지가 **자동으로 바로 갱신**돼요.
+  - `화면 인식 시작` 은 권한 3단계를 끝내고 누르는 버튼이에요(예전의 "2단계" 표기를 정리했어요).
+
+### 어떻게 동작하나요?
+- `GuildRaidBotEngine`: `ScoreEntry(timestampMs, score)` · `HISTORY_MAX 200` · `nextMinScore` · `parseHistory`/`encodeHistory`/`appendHistory` (한 줄 `epochMillis:score`, 깨진 줄 건너뜀) · `formatTimeHHmm`(KST `HH:mm`) · `formatHistoryText`(최신이 맨 위 · `#N  점수  (HH:mm)`) · `formatStatsCopyText`(평문 · 판 수/평균/최고/최저/최근 + 회차별 기록)
+- `Prefs`: `KEY_GUILD_RAID_SCORE_MIN` · `KEY_GUILD_RAID_SCORE_HISTORY` · `guildRaidScoreMin/History` · `recordGuildRaidScore(score, timestampMs)` · `clearGuildRaidStats` (`addGuildRaidScore`/`resetGuildRaidScoreStats` 이름도 그대로 동작)
+- `MainActivity` / `activity_main.xml`: `tvStep1Badge`·`tvStep2Badge`·`tvStep3Badge`·`btnStep2Details`(앱 정보) · `svGuildRaidHistory`/`tvGuildRaidHistory` · `btnGuildRaidCopyStats` · `onResume()` 자동 갱신
+- 단위 테스트 21개 추가 (`GuildRaidBotEngineTest` 97 → 118)
+
+---
+
 ## 4. 잘 안 될 때
 
 | 증상 | 해결 |
@@ -638,6 +668,7 @@
   - 탭 좌표(W 기준, 아래 기준 y = H − k·W): 도전하기! (0.496W, 0.267W) · 결과 X (0.496W, 0.0712W = `SW_CLOSE` 와 같은 자리; 태블릿은 `TabletGeometry.closeX` 0.496W·0.065W)
   - 실측(종료 구간 4fps 320×687 `e_03`~`e_06` · 로비 420×902 `f_01`/`e_10`): 도전하기! 주황 버튼 중심 (0.4964W, 아래 0.2667W), 크기 0.302×0.105W / 결과 X 버튼 x 137..180px(0.428..0.566W) · y 646..686, 노란 X 중심 아래 0.044~0.079W → 0.0712W 탭이 버튼 안 / OCR 박스는 기존 전체 판별(FA_PROBE 0.02~0.98W · 0.05W~아래 0.025W)이 제목·부제·버튼·BATTLE OVER! 를 모두 덮음
   - 카드 구성: `cardGuildRaid` — `switchGuildRaidAuto` + `tvGuildRaidStatus`(최근 상태 · 완료 횟수) + `btnGuildRaidStop` + 시작 위치 안내(입장 화면 / BATTLE OVER! 화면) · 오버레이 `토벌전: ON/OFF` + `최근 토벌전: ...`
+- v7.7 토벌기록목록·권한3단계: `GuildRaidBotEngine.ScoreEntry` · `HISTORY_MAX 200` · `nextMinScore` · `parseHistory`/`encodeHistory`/`appendHistory` · `formatTimeHHmm` · `formatHistoryText` · `formatStatsCopyText` · `Prefs.KEY_GUILD_RAID_SCORE_MIN`/`KEY_GUILD_RAID_SCORE_HISTORY` · `recordGuildRaidScore` · `clearGuildRaidStats` · `MainActivity` `onResume` · `cardPermissionSteps`(1단계 다른 앱 위에 표시 → 2단계 제한된 설정 허용 `btnStep2Details` → 3단계 접근성 `btnAccessibility`) · `svGuildRaidHistory`/`tvGuildRaidHistory` · `btnGuildRaidCopyStats` (`verify.py` 20장(v7.7) 블록 + Kotlin 단위 테스트 21개 추가)
 - v7.6 토벌점수·알바자격·오류복귀·다이아보호: `GuildRaidBotEngine.parseResultScore`(큰 콤마 정수 · OCR 0/1 보정) · `averageScore` / `formatStatsSummary` · `Prefs.KEY_GUILD_RAID_SCORE_*`(영구 누적 · `resetGuildRaidScoreStats` 는 `기록 초기화` 버튼만) · `PartTimeBotEngine.parseRequirementLines`(SELECT 전체 OCR 폴백 · 머리글 1줄일 때 0.637~0.665W 로 내려오는 `ptHeaderBox` 보정) · `ptErrorRecover`(하단 주황 ↩/시스템 뒤로가기 최대 2회 → 의뢰 지도 · `FA_CHAIN_FAIL_COOLDOWN_MS 30000`) · `CrumbsBotEngine.isOwnMiningPin`(핀 영역 노랑/흑색 비율) · `hasDiamondCostWarning` / `hasDiamondConfirmPopup` / `PrepAction.TICKET_UNREAD` / `PrepAction.DIAMOND_GUARD`(티켓 0/10 · 미판독 · 다이아 문구 → 절대 공격 안 함)
 - v7.5 일괄수거·PREP·정찰·알바 완전수정: `CrumbsBotEngine.parseScoutCount`(`/` 빠진 `O4`·`04`·`I4`·`14`~`44`, 단독 `O` → 0 · `(?<!\d)` 가드) · `parseAccumulatedHours`(`N시간 M분 누적`) · `parseTickets`(`50/50` 건너뜀) · `parsePrepPanel`/`PrepInfo`/`decidePrep`/`PrepAction` · `isMoneyBankPixel`/`isMoneyGoldPixel`/`moneyMinPixels` · `classifyScreen` 급지·여유 MAP · `PartTimeBotEngine` POSTER `한정판굿즈`·`의로L용` · `OverlayService` `faTapSlotAt`/`scanMoneySlot`/`MoneyPoint` (돈 아이콘 1회 탭) · `FA_HOURS_*`(x 0.60~0.97W · 아래 1.11~0.985W) · `FA_ENEMY_*`(0.83~0.76) · `FA_MY_*`(0.46~0.395) · `FA_TICKET_*`(0.325~0.235) · `FA_PREP_PANEL_*`(1.13~0.18) · `FA_SCOUT_*`(0~0.34W · 0.302~0.221) · `FA_CHAIN_DIAMOND_DX 0.085` · `FA_CHAIN_WAIT_MS 1800` · `MONEY_BAND_*`(0.35~0.25W) · `raw prep …` 진단 로그 — `verify.py` 18장(v7.5) 블록 + Kotlin 단위 테스트 25개 추가(`run_engine_tests.sh`)
 - 기기 화면 비율 프로필 (v7): `ScreenProfile.kt` (순수 Kotlin) — `ScreenProfile.resolve(선택, w, h)` (긴 변/짧은 변 < 1.85 → 태블릿) · `TabletGeometry` (갤탭 S7 FE 1280×2048 실측 상수 · 탭 · OCR 박스) — `verify.py` 13장(v7) 블록 + Kotlin 단위 테스트 `app/src/test/java/.../ScreenProfileTest.kt`(55개, `scratch/crumble-overlay/run_engine_tests.sh`)

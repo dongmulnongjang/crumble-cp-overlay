@@ -255,6 +255,121 @@ object GuildRaidBotEngine {
         return n.toString() + "판 · 평균 " + formatScore(averageScore(sum, n)) + " · 최근 " + formatScore(last)
     }
 
+    // ---------------------------------------------------------------------
+    // v7.7: 토벌전 회차별 점수 기록 (최저 · 전체 목록 · 기록 복사)
+    //   저장 형식: 한 줄에 "epochMillis:score" (오래된 것부터), 최대 HISTORY_MAX(200)건.
+    //   v7.6 누적 데이터(합·판 수·최근·최고)는 그대로 두고, 이 키는 따로 쌓이므로 안전하다.
+    // ---------------------------------------------------------------------
+    const val HISTORY_MAX = 200
+    const val HISTORY_EMPTY_TEXT = "아직 기록된 점수가 없어요."
+
+    /** 회차별 점수 1건 (epochMillis · score) */
+    data class ScoreEntry(val timestampMs: Long, val score: Long)
+
+    /** 타임스탬프(ms) → 한국 시간 "HH:mm" (기기 시간대와 무관하게 KST 고정) */
+    fun formatTimeHHmm(timestampMs: Long): String {
+        val kst = ((timestampMs % 86_400_000L) + 86_400_000L + 9 * 3_600_000L) % 86_400_000L
+        val h = (kst / 3_600_000L).toInt()
+        val m = ((kst % 3_600_000L) / 60_000L).toInt()
+        return String.format(Locale.US, "%02d:%02d", h, m)
+    }
+
+    /** 새 최저 점수: 첫 기록(이전 판 수 0 · 이전 최저 0 이하)이면 score, 아니면 더 작은 값 */
+    fun nextMinScore(prevMin: Long, prevCount: Int, score: Long): Long {
+        if (score <= 0L) return prevMin
+        if (prevCount <= 0 || prevMin <= 0L) return score
+        return Math.min(prevMin, score)
+    }
+
+    /** "epoch:score" 줄 목록 → ScoreEntry 목록 (깨진 줄·0 이하 점수는 건너뛰고 최신 HISTORY_MAX건) */
+    fun parseHistory(raw: String): List<ScoreEntry> {
+        val out = ArrayList<ScoreEntry>()
+        if (raw.isEmpty()) return out
+        for (line in raw.split('\n')) {
+            val s = line.trim()
+            if (s.isEmpty()) continue
+            val idx = s.indexOf(':')
+            if (idx <= 0 || idx >= s.length - 1) continue
+            val ts = s.substring(0, idx).trim().toLongOrNull() ?: continue
+            val sc = s.substring(idx + 1).trim().toLongOrNull() ?: continue
+            if (ts < 0L || sc <= 0L) continue
+            out.add(ScoreEntry(ts, sc))
+        }
+        if (out.size > HISTORY_MAX) return out.subList(out.size - HISTORY_MAX, out.size).toList()
+        return out
+    }
+
+    /** ScoreEntry 목록 → 저장 문자열 (최신 HISTORY_MAX건만, 오래된 것부터) */
+    fun encodeHistory(entries: List<ScoreEntry>): String {
+        if (entries.isEmpty()) return ""
+        val kept = if (entries.size > HISTORY_MAX) {
+            entries.subList(entries.size - HISTORY_MAX, entries.size)
+        } else {
+            entries
+        }
+        val sb = StringBuilder()
+        for (e in kept) {
+            if (e.score <= 0L || e.timestampMs < 0L) continue
+            if (sb.isNotEmpty()) sb.append('\n')
+            sb.append(e.timestampMs).append(':').append(e.score)
+        }
+        return sb.toString()
+    }
+
+    /** 기존 저장 문자열에 새 기록 1건을 더하고 최신 HISTORY_MAX건만 남긴다 */
+    fun appendHistory(raw: String, entry: ScoreEntry): String {
+        val list = ArrayList(parseHistory(raw))
+        if (entry.score > 0L && entry.timestampMs >= 0L) list.add(entry)
+        return encodeHistory(list)
+    }
+
+    /**
+     * 화면 표시용 회차별 점수 목록 — 최신이 맨 위, 회차 번호는 오래된 것부터 #1.
+     *  예) "#3  370,950,820  (15:22)\n#2  352,475,570  (15:20)\n#1  340,000,000  (15:18)"
+     *  기록이 없으면 "아직 기록된 점수가 없어요."
+     */
+    fun formatHistoryText(entries: List<ScoreEntry>): String {
+        if (entries.isEmpty()) return HISTORY_EMPTY_TEXT
+        val sb = StringBuilder()
+        for (i in entries.indices.reversed()) {
+            val e = entries[i]
+            if (sb.isNotEmpty()) sb.append('\n')
+            sb.append('#').append(i + 1).append("  ")
+                .append(formatScore(e.score)).append("  (").append(formatTimeHHmm(e.timestampMs)).append(')')
+        }
+        return sb.toString()
+    }
+
+    /**
+     * '기록 복사' 버튼 → 카톡에 붙여넣기 좋은 평문 (마크다운 기호 없음).
+     *  판 수 · 평균 · 최고 · 최저 · 최근 + 회차별 전체 기록.
+     */
+    fun formatStatsCopyText(
+        count: Int,
+        sum: Long,
+        last: Long,
+        max: Long,
+        min: Long,
+        entries: List<ScoreEntry>
+    ): String {
+        val n = count.coerceAtLeast(0)
+        if (n <= 0 || last <= 0L) return HISTORY_EMPTY_TEXT
+        val sb = StringBuilder()
+        sb.append("길드 토벌전 기록\n")
+        sb.append("판 수: ").append(n).append("판\n")
+        sb.append("평균: ").append(formatScore(averageScore(sum, n))).append('\n')
+        sb.append("최고: ").append(formatScore(max)).append('\n')
+        sb.append("최저: ").append(if (min > 0L) formatScore(min) else "-").append('\n')
+        sb.append("최근: ").append(formatScore(last)).append('\n')
+        if (entries.isNotEmpty()) {
+            sb.append('\n').append("회차별 기록\n")
+            sb.append(formatHistoryText(entries))
+        } else {
+            sb.append('\n').append("회차별 기록: v7.7 이전 기록이라 저장되어 있지 않아요.")
+        }
+        return sb.toString()
+    }
+
     /**
      * 도전하기! 탭 뒤 BATTLE_WAIT 에서 로비가 그대로 보였을 때 다음 동작.
      *  - 한 번은 화면 전환 지연일 수 있으니 다시 확인(RETRY_PROBE)
