@@ -245,6 +245,46 @@ fun main() {
         E.classifyScreen("3급지 여유로운 소도시\n아르바이트 모집 한정판 굿즈") == PartTimeBotEngine.Screen.POSTER)
 
 
+    // ---- 10. v7.6 자격 요건 머리글 빈 글자 폴백 · '방어형 쿠키 포함' 완전 파싱 ----
+    val defExact = E.parseRequirement("방어형 쿠키 포함")
+    t("parseRequirement v7.6: '방어형 쿠키 포함' → ROLE [DEFENSE] 1명",
+        defExact != null && defExact.category == PartTimeBotEngine.Category.ROLE && defExact.values == listOf("DEFENSE") && defExact.requiredCount == 1)
+    t("parseRequirement v7.6: '방어형 쿠키 1명 이상' → ROLE [DEFENSE] 1명",
+        E.parseRequirement("방어형 쿠키 1명 이상")?.let { it.category == PartTimeBotEngine.Category.ROLE && it.values == listOf("DEFENSE") && it.requiredCount == 1 } == true)
+    t("parseRequirement v7.6: 속성 5종 + '포함' 변형",
+        listOf("불속성 쿠키 포함" to "FIRE", "물속성 쿠키 포함" to "WATER", "풀속성 쿠키 포함" to "GRASS",
+            "빛속성 쿠키 포함" to "LIGHT", "어둠속성 쿠키 포함" to "DARK").all { (tx, id) ->
+            val r = E.parseRequirement(tx); r != null && r.category == PartTimeBotEngine.Category.ELEMENT && r.values == listOf(id)
+        })
+    t("parseRequirement v7.6: 역할 4종 ('방어형/근거리형/원거리형/지원형 쿠키') + '쿠키' 만 있는 변형",
+        listOf("방어형 쿠키" to "DEFENSE", "근거리형 쿠키" to "MELEE", "원거리형 쿠키" to "RANGED", "지원형 쿠키" to "SUPPORT").all { (tx, id) ->
+            val r = E.parseRequirement(tx); r != null && r.category == PartTimeBotEngine.Category.ROLE && r.values == listOf(id)
+        })
+    t("parseRequirement v7.6: 희귀도 TSSR/SP/SSR/SR/R/U/C + '이상' 변형",
+        listOf("TSSR" to "TSSR", "SP" to "SP", "SSR" to "SSR", "SR" to "SR", "R" to "R", "U" to "U", "C" to "C").all { (tok, id) ->
+            val r = E.parseRequirement(tok + " 쿠키 이상"); r != null && r.category == PartTimeBotEngine.Category.RARITY && r.values == listOf(id)
+        })
+    t("parseRequirement v7.6: 'SSR/TSSR 쿠키 1명 이상' → SSR·TSSR 1명",
+        E.parseRequirement("SSR/TSSR 쿠키 1명 이상")?.values == listOf("SSR", "TSSR"))
+    val selLog = "동행 쿠키\n방어형 쿠키 포함\nLv.140\nLv.140\n골라보기\n아르바이트 시작\n수퍼 클리어 확률 x0 5.00%"
+    val lines1 = E.parseRequirementLines(selLog)
+    t("parseRequirementLines v7.6: 실기기 로그 전체 OCR → 방어형 1건만",
+        lines1.size == 1 && lines1[0].category == PartTimeBotEngine.Category.ROLE && lines1[0].values == listOf("DEFENSE"))
+    val merged1 = E.parseRequirementLines("동행 쿠키 방어형 쿠키 포함 Lv.140 LV140")
+    t("parseRequirementLines v7.6: 한 줄로 붙어 읽힌 '동행 쿠키 방어형 쿠키 포함 Lv.140' → 방어형 1건",
+        merged1.size == 1 && merged1[0].values == listOf("DEFENSE"))
+    val lines3 = E.parseRequirementLines("자격 요건 0/3\n빛속성 쿠키 포함\n지원형 쿠키 포함\nSSR/TSSR 쿠키 포함\nLv.120")
+    t("parseRequirementLines v7.6: 요건 3줄 → 빛·지원·SSR/TSSR 순서",
+        lines3.size == 3 && lines3[0].values == listOf("LIGHT") && lines3[1].values == listOf("SUPPORT") &&
+            lines3[2].values == listOf("SSR", "TSSR"))
+    t("parseRequirementLines v7.6: 어둠 2명 포함 → DARK 2명",
+        E.parseRequirementLines("어둠속성 쿠키 2명 포함")?.let { it.size == 1 && it[0].category == PartTimeBotEngine.Category.ELEMENT && it[0].requiredCount == 2 } == true)
+    t("parseRequirementLines v7.6: 제목·버튼·타일(Lv.140)·수퍼클리어만 있으면 빈 목록",
+        E.parseRequirementLines("동행 쿠키\n수퍼 클리어 확률 x0 5.00%\nLv.140 LV140\n골라보기\n돌아가기\n아르바이트 시작").isEmpty())
+    t("parseRequirementLines v7.6: 빈 글자 → 빈 목록", E.parseRequirementLines("").isEmpty())
+    t("parseHeader v7.6: 전체 OCR 에 '자격 요건 0/1' + '방어형 쿠키 포함' → 머리글 0/1",
+        E.parseHeader("동행 쿠키\n자격 요건 0/1\n방어형 쿠키 포함") == PartTimeBotEngine.Header(0, 1))
+
     println()
     println("PartTimeBotEngine tests: passed=$passed failed=$failed")
     if (failed > 0) {

@@ -316,6 +316,40 @@ fun main() {
         E.classifyScreen("3급지 여유로운 소도시\n공격 성공 보상\n1시간 누적 보상\n101.02M\n289.19M\n공격하기 8/10") == CrumbsBotEngine.Screen.PREP)
 
 
+    // ---- 14. v7.6 다이아 보호 티켓 가드 · 내 포탈(곰젤리 곡괭이) 핀 가드 ----
+    t("decidePrep v7.6: 티켓 0/10 → NO_TICKET (상대 약함·누적 4시간·자동고용 ON 이어도 절대 ATTACK 아님)",
+        E.decidePrep(CrumbsBotEngine.PrepInfo(4.0, 101.02e6, 289.19e6, 0), 4, true) == CrumbsBotEngine.PrepDecision(CrumbsBotEngine.PrepAction.NO_TICKET, false))
+    t("decidePrep v7.6: 티켓을 못 읽음(null) → TICKET_UNREAD (절대 ATTACK 금지) · 모든 조건 조합",
+        listOf(0.0, 1.0, 4.0, 12.0, null).all { h ->
+            listOf(101.02e6 to 289.19e6, 500e6 to 289.19e6, null to 289.19e6).all { (en, my) ->
+                val d = E.decidePrep(CrumbsBotEngine.PrepInfo(h, en, my, null), 4, true)
+                d.action == CrumbsBotEngine.PrepAction.TICKET_UNREAD && !d.hire
+            }
+        })
+    t("decidePrep v7.6: 다이아 소모 문구(diamondWarn=true) → DIAMOND_GUARD (ATTACK 아님)",
+        E.decidePrep(CrumbsBotEngine.PrepInfo(4.0, 101.02e6, 289.19e6, 8, true), 4, true).action == CrumbsBotEngine.PrepAction.DIAMOND_GUARD)
+    t("decidePrep v7.6: 티켓 8/10 · 정상 조건이면 그대로 ATTACK",
+        E.decidePrep(CrumbsBotEngine.PrepInfo(1.0, 101.02e6, 289.19e6, 8, false), 4, true) == CrumbsBotEngine.PrepDecision(CrumbsBotEngine.PrepAction.ATTACK, true))
+    t("parseTickets v7.6: '0/10' → 0 · '10/10' → 10", E.parseTickets("공격하기\n0/10") == 0 && E.parseTickets("10/10") == 10)
+    t("hasDiamondCostWarning v7.6: 다이아·크리스탈·재화부족·추가공격·충전·구매 → true",
+        listOf("다이아 5개를 사용하여 추가 공격하시겠습니까?", "크리스탈이 부족합니다", "재화 부족",
+            "추가 공격", "충전하시겠습니까", "다이아 구매").all { E.hasDiamondCostWarning(it) })
+    t("hasDiamondCostWarning v7.6: 정상 PREP 패널 글자 → false",
+        !E.hasDiamondCostWarning("1시간 누적 보상\n101.02M\n289.19M\n공격하기\n8/10\n곰젤리 고용") && !E.hasDiamondCostWarning(""))
+    t("hasDiamondConfirmPopup v7.6: 다이아·구매·부족·충전 확인 팝업 → true",
+        listOf("다이아 30개를 사용하여 공격하시겠습니까?", "구매하시겠습니까?", "재화가 부족합니다", "충전하시겠습니까?").all { E.hasDiamondConfirmPopup(it) })
+    t("hasDiamondConfirmPopup v7.6: 전투 중 글자 → false",
+        !E.hasDiamondConfirmPopup("지나치게 무거워진 피날레\nSKIP\n게임에 접속했습니다\nLv.140") && !E.hasDiamondConfirmPopup(""))
+    t("isOwnMiningPin v7.6: 실측 곰젤리(내 포탈) 핀 — 노랑 0.031/흑색 0.021 · 0.013/0.003 · 0.012/0.002 → true",
+        E.isOwnMiningPin(0.031, 0.021) && E.isOwnMiningPin(0.013, 0.003) && E.isOwnMiningPin(0.012, 0.002))
+    t("isOwnMiningPin v7.6: 실측 남의 프사 포탈 배지 위 — 0.011/0.217 · 0.032/0.103 · 0.048/0.175 · 0.000/0.034 · 0.000/0.030 → false",
+        !E.isOwnMiningPin(0.011, 0.217) && !E.isOwnMiningPin(0.032, 0.103) && !E.isOwnMiningPin(0.048, 0.175) &&
+            !E.isOwnMiningPin(0.000, 0.034) && !E.isOwnMiningPin(0.000, 0.030))
+    t("isOwnMiningPin v7.6: 실측 알바 알약 위 — 0.000/0.000 · 0.002/0.000 · 0.001/0.017 → false (알바 배지 안 건넌다)",
+        !E.isOwnMiningPin(0.000, 0.000) && !E.isOwnMiningPin(0.002, 0.000) && !E.isOwnMiningPin(0.001, 0.017))
+    t("isOwnMiningPin v7.6: 기준값 — dark 0.028 · lemon 0.003",
+        E.OWN_PIN_DARK_MAX == 0.028 && E.OWN_PIN_LEMON_MIN == 0.003 && E.isOwnMiningPin(0.003, 0.0279) && !E.isOwnMiningPin(0.0029, 0.0))
+
     println()
     println("CrumbsBotEngine tests: passed=$passed failed=$failed")
     if (failed > 0) System.exit(1)

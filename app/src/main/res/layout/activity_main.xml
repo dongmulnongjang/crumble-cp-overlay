@@ -969,6 +969,16 @@
                 android:text="@string/btn_guild_raid_stop"
                 android:textSize="13sp" />
 
+            <!-- v7.6: 토벌전 점수 기록 초기화 (누적 판 수·평균·최근·최고만 0으로) -->
+            <Button
+                android:id="@+id/btnGuildRaidResetStats"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:minHeight="48dp"
+                android:text="@string/btn_guild_raid_reset_stats"
+                android:textSize="13sp" />
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

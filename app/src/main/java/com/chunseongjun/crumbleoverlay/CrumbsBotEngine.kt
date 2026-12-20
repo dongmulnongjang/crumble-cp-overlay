@@ -445,6 +445,51 @@ object CrumbsBotEngine {
         badgeRejectReason(bw, bh, w, fill, cream).isEmpty()
 
     // ---------------------------------------------------------------------
+    // v7.6: 배지 바로 위 핀 영역이 "노란 곰젤리(내 포탈 · 곡괭이질 중)" 인지
+    //   실기기 로그(12:59:37): 알바 배지로 잡힌 후보를 탭하니 내 포탈 상세창(PORTAL_PANEL)이 열렸다.
+    //   실측(1000325850/5854/5737/5890/5898):
+    //     · 남의 프사 포탈 배지 위 핀 영역 → 어두운 초상화 프레임(V<=0.42) 0.03~0.22 · 노랑(H 50~70°, S>=.55, V>=.75) 0.00~0.03
+    //     · 곰젤리(내 포탈) 핀 영역 → 어두운 프레임 0.00~0.02 · 채도 높은 노랑(곰젤리·보석) 0.01~0.03
+    //     · 알바 알약(갈색 다이아) 위는 빈 배경 → 노랑 0.00
+    //   → 어두운 초상화 프레임이 거의 없고(dark < 0.028) 채도 높은 노랑이 보이면(lemon >= 0.003) 내 포탈로 본다.
+    // ---------------------------------------------------------------------
+    const val OWN_PIN_DARK_MAX = 0.028
+    const val OWN_PIN_LEMON_MIN = 0.003
+    const val OWN_PIN_HUE_MIN = 50.0
+    const val OWN_PIN_HUE_MAX = 70.0
+    const val OWN_PIN_MIN_S = 0.55
+    const val OWN_PIN_MIN_V = 0.75
+    const val OWN_PIN_DARK_MAX_V = 0.42
+
+    fun isOwnMiningPin(lemonRatio: Double, darkRatio: Double): Boolean =
+        darkRatio < OWN_PIN_DARK_MAX && lemonRatio >= OWN_PIN_LEMON_MIN
+
+    // ---------------------------------------------------------------------
+    // v7.6: 쟁탈전 다이아 보호 — 공격 10/10 소진 뒤의 다이아 소모 공격을 하지 않는다
+    //   - PREP 티켓 0/10 → NO_TICKET · 티켓을 못 읽음 → TICKET_UNREAD (절대 ATTACK 금지)
+    //   - 공격하기 버튼 근처/패널에 다이아 소모 문구 → DIAMOND_GUARD
+    //   - 공격하기 탭 뒤 확인 팝업(다이아·구매·부족·충전) → 확인을 누르지 않고 닫기
+    // ---------------------------------------------------------------------
+
+    /** 패널 OCR 글자에 다이아/크리스탈 소모·구매·충전 문구가 있는가? */
+    fun hasDiamondCostWarning(text: String): Boolean {
+        val flat = flatten(text)
+        if (flat.isEmpty()) return false
+        val keys = listOf("다이아", "크리스탈", "재화부족", "재화가부족", "추가공격", "충전", "구매")
+        for (k in keys) if (flat.contains(k)) return true
+        return false
+    }
+
+    /** 공격하기 탭 뒤에 뜤 확인 팝업에 다이아 소모·구매·부족·충전이 보이는가? */
+    fun hasDiamondConfirmPopup(text: String): Boolean {
+        val flat = flatten(text)
+        if (flat.isEmpty()) return false
+        val keys = listOf("다이아", "구매", "부족", "충전")
+        for (k in keys) if (flat.contains(k)) return true
+        return false
+    }
+
+    // ---------------------------------------------------------------------
     // v7.4: 배지 두 종류 구분 (실기기 955×2048 실측: 1000325890 · 1000325898)
     //  ① 공격 대상 — 상대 포탈 위 작은 주황 배지 "공격 가능!" · "정찰 완료!"
     //       43~52 × 14~20 px = 폭 0.045~0.055W · 높이 0.015~0.021W
@@ -533,7 +578,13 @@ object CrumbsBotEngine {
     //   → 박스별 OCR 이 일부 항목을 놓쳐도 패널 전체 OCR 한 번으로 다시 채운다.
     // ---------------------------------------------------------------------
 
-    data class PrepInfo(val hours: Double?, val enemyPower: Double?, val myPower: Double?, val tickets: Int?)
+    data class PrepInfo(
+        val hours: Double?,
+        val enemyPower: Double?,
+        val myPower: Double?,
+        val tickets: Int?,
+        val diamondWarn: Boolean = false
+    )
 
     /**
      * 공격 준비 패널 OCR 전체 글자에서 누적 시간 · 상대/내 투력 · 티켓을 한 번에 읽는다.
@@ -555,12 +606,21 @@ object CrumbsBotEngine {
         return PrepInfo(hours, enemy, mine, parseTickets(text))
     }
 
-    enum class PrepAction { NO_TICKET, NO_HOURS, SKIP, ATTACK }
+    enum class PrepAction { NO_TICKET, TICKET_UNREAD, DIAMOND_GUARD, NO_HOURS, SKIP, ATTACK }
     data class PrepDecision(val action: PrepAction, val hire: Boolean)
 
-    /** 공격 준비 결정: 티켓 0 → NO_TICKET · 누적 시간 없음 → NO_HOURS · 공격 조건 미달 → SKIP · 아니면 ATTACK(+자동 고용) */
+    /**
+     * 공격 준비 결정.
+     *  v7.6 다이아 보호(사용자 요청: "공격 10/10 을 다 소진하면 다이아를 소모하는데 그건 공격 안 하는것도 정해둬"):
+     *   - 티켓을 못 읽었으면(tickets == null) → 절대 공격하지 않는다 (TICKET_UNREAD)
+     *   - 티켓 0/10 이면(tickets <= 0) → 절대 공격하지 않는다 (NO_TICKET)
+     *   - 다이아/크리스탈 소모 문구가 보이면 → 절대 공격하지 않는다 (DIAMOND_GUARD)
+     *   - 누적 시간 없음 → NO_HOURS · 공격 조건 미달 → SKIP · 아니면 ATTACK(+자동 고용)
+     */
     fun decidePrep(info: PrepInfo, strongHours: Int, autoHire: Boolean): PrepDecision {
-        if (info.tickets != null && info.tickets <= 0) return PrepDecision(PrepAction.NO_TICKET, false)
+        if (info.tickets == null) return PrepDecision(PrepAction.TICKET_UNREAD, false)
+        if (info.tickets <= 0) return PrepDecision(PrepAction.NO_TICKET, false)
+        if (info.diamondWarn) return PrepDecision(PrepAction.DIAMOND_GUARD, false)
         if (info.hours == null) return PrepDecision(PrepAction.NO_HOURS, false)
         if (!shouldAttack(info.myPower, info.enemyPower, info.hours, strongHours)) return PrepDecision(PrepAction.SKIP, false)
         return PrepDecision(PrepAction.ATTACK, autoHire)

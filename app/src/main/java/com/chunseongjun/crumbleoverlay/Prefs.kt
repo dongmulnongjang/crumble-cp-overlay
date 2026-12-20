@@ -89,6 +89,11 @@ object Prefs {
     const val KEY_GUILD_RAID_AUTO = "guild_raid_auto_enabled"   // 길드 토벌전 자동 재도전 마스터 스위치 (기본 false)
     const val KEY_GUILD_RAID_STATUS = "guild_raid_status"       // 최근 토벌전 상태 문자열
     const val KEY_GUILD_RAID_COUNT = "guild_raid_count"         // 완료 횟수 (스위치를 켤 때 0부터 다시 셈)
+    // ---- v7.6: 토벌전 점수 기록 (영구 누적 — 사용자가 '기록 초기화' 를 누를 때만 0) ----
+    const val KEY_GUILD_RAID_SCORE_SUM = "guild_raid_score_sum"       // 누적 점수 합 (Long)
+    const val KEY_GUILD_RAID_SCORE_COUNT = "guild_raid_score_count"   // 점수를 기록한 판 수 (Int)
+    const val KEY_GUILD_RAID_SCORE_LAST = "guild_raid_score_last"     // 최근 점수 (Long)
+    const val KEY_GUILD_RAID_SCORE_MAX = "guild_raid_score_max"       // 최고 점수 (Long)
     const val DEFAULT_GUILD_RAID_STATUS = "대기 중"
 
     const val DEFAULT_BOSS_MOVE_MS = 2000L
@@ -458,5 +463,45 @@ object Prefs {
 
     fun setGuildRaidCount(p: SharedPreferences, count: Int) {
         p.edit().putInt(KEY_GUILD_RAID_COUNT, count.coerceAtLeast(0)).apply()
+    }
+
+    // ---------------------------------------------------------------------
+    // v7.6: 길드 토벌전 점수 기록 (판 수 · 평균 · 최근 · 최고)
+    //  - 단순 재실행·스위치 ON/OFF 로는 지우지 않는다. resetGuildRaidScoreStats() 만 0 으로 되돌린다.
+    // ---------------------------------------------------------------------
+
+    fun guildRaidScoreSum(p: SharedPreferences): Long = p.getLong(KEY_GUILD_RAID_SCORE_SUM, 0L)
+
+    fun guildRaidScoreCount(p: SharedPreferences): Int = p.getInt(KEY_GUILD_RAID_SCORE_COUNT, 0).coerceAtLeast(0)
+
+    fun guildRaidScoreLast(p: SharedPreferences): Long = p.getLong(KEY_GUILD_RAID_SCORE_LAST, 0L)
+
+    fun guildRaidScoreMax(p: SharedPreferences): Long = p.getLong(KEY_GUILD_RAID_SCORE_MAX, 0L)
+
+    /** 점수 하나를 누적 기록하고 새 판 수를 돌려준다. */
+    fun addGuildRaidScore(p: SharedPreferences, score: Long): Int {
+        if (score <= 0L) return guildRaidScoreCount(p)
+        val prevCount = guildRaidScoreCount(p)
+        val prevSum = guildRaidScoreSum(p)
+        val prevMax = guildRaidScoreMax(p)
+        val nextCount = prevCount + 1
+        val nextSum = if (prevSum > Long.MAX_VALUE - score) Long.MAX_VALUE else prevSum + score
+        p.edit()
+            .putLong(KEY_GUILD_RAID_SCORE_SUM, nextSum)
+            .putInt(KEY_GUILD_RAID_SCORE_COUNT, nextCount)
+            .putLong(KEY_GUILD_RAID_SCORE_LAST, score)
+            .putLong(KEY_GUILD_RAID_SCORE_MAX, Math.max(prevMax, score))
+            .apply()
+        return nextCount
+    }
+
+    /** 점수 기록만 초기화한다 (사용자가 '기록 초기화' 를 눌렀을 때만). 완료 횟수·상태는 그대로. */
+    fun resetGuildRaidScoreStats(p: SharedPreferences) {
+        p.edit()
+            .putLong(KEY_GUILD_RAID_SCORE_SUM, 0L)
+            .putInt(KEY_GUILD_RAID_SCORE_COUNT, 0)
+            .putLong(KEY_GUILD_RAID_SCORE_LAST, 0L)
+            .putLong(KEY_GUILD_RAID_SCORE_MAX, 0L)
+            .apply()
     }
 }

@@ -172,6 +172,37 @@ fun main() {
         G.classifyScreen(lobbyText) == LOBBY &&
             G.decideAfterClose(G.classifyScreen(lobbyText), 0, 0, G.hasChallengeButton(lobbyText)) == GuildRaidBotEngine.AfterClose.TAP_CHALLENGE)
 
+    // ---- 10. v7.6 결과 점수 읽기 · 누적 통계 (실기기 로그 13:43:13 · 13:44:20 · 영상 e_04) ----
+    t("score v7.6: 실기기 로그 '352,475,570' → 352475570", G.parseResultScore("지나치게 무거워진 피날레 길드 순위 352,475,570") == 352475570L)
+    t("score v7.6: 실기기 로그 '370,950,820' (30자 잘림 없이) → 370950820", G.parseResultScore("길드 순위 370,950,820") == 370950820L)
+    t("score v7.6: 점수 크롭 ocr '351,771,605,174,741' → 351771605174741", G.parseResultScore("351,771,605,174,741") == 351771605174741L)
+    t("score v7.6: 예시 '1,234,567,890' → 1234567890", G.parseResultScore("1,234,567,890") == 1234567890L)
+    t("score v7.6: 줄바꿈·공백 섞인 결과 글자", G.parseResultScore("최종 점수\n  352,475,570\n길드 순위 3rd") == 352475570L)
+    t("score v7.6: OCR 0→O · 1→I 보정 '352,475,57O' · '37O,95O,82O'",
+        G.parseResultScore("352,475,57O") == 352475570L && G.parseResultScore("37O,95O,82O") == 370950820L)
+    t("score v7.6: '길드 순위 3rd' · 'Lv.140' · '79%' · '4P 328T' · '0.000' 은 점수 아님 → null",
+        G.parseResultScore("길드 순위 3rd\nLv.140\n남은 보상량 79%\n4P 328T\n0.000") == null)
+    t("score v7.6: 날짜·작은 콤마 숫자 '2026-12-20 1,234 12,345' → null (7자리 미만)",
+        G.parseResultScore("2026-12-20\n1,234\n12,345") == null)
+    t("score v7.6: 콤마 2개 미만 '12,345,67' (마지막 2자리) → null", G.parseResultScore("12,345,67") == null)
+    t("score v7.6: 콤마가 통째로 빠진 9자리 '352475570' → 352475570", G.parseResultScore("352475570") == 352475570L)
+    t("score v7.6: 여러 개면 가장 큰 값 (최종 점수)",
+        G.parseResultScore("1,234,567\n352,475,570\n2,000,000") == 352475570L)
+    t("score v7.6: 빈 글자 → null", G.parseResultScore("") == null && G.parseResultScore("   ") == null)
+    t("score v7.6: formatScore 352475570 → '352,475,570' · 351771605174741 → '351,771,605,174,741'",
+        G.formatScore(352475570L) == "352,475,570" && G.formatScore(351771605174741L) == "351,771,605,174,741")
+    t("score v7.6: averageScore (352475570 + 370950820) / 2 → 361,713,195 · 0판 → 0",
+        G.averageScore(352475570L + 370950820L, 2) == 361713195L && G.averageScore(0L, 0) == 0L)
+    t("score v7.6: averageScore 반올림 (1+2)/2 → 2", G.averageScore(3L, 2) == 2L)
+    t("score v7.6: formatStatsSummary 2판 → '2판 · 평균 361,713,195 · 최근 370,950,820'",
+        G.formatStatsSummary(2, 352475570L + 370950820L, 370950820L) == "2판 · 평균 361,713,195 · 최근 370,950,820")
+    t("score v7.6: formatStatsSummary 점수 읽기 전 → '0판 · 점수 대기 중' · '3판 · 점수 대기 중'",
+        G.formatStatsSummary(0, 0L, 0L) == "0판 · 점수 대기 중" && G.formatStatsSummary(3, 0L, 0L) == "3판 · 점수 대기 중")
+    t("score v7.6: 점수 크롭 상수 — x 0.02~0.98W · y 0.93~1.05W (최종 점수 숫자 0.953~1.019W 덮음 · 길드 순위 1.17W 아래는 제외)",
+        near(G.SCORE_X0.toDouble(), 0.02) && near(G.SCORE_X1.toDouble(), 0.98) &&
+            near(G.SCORE_Y0.toDouble(), 0.93) && near(G.SCORE_Y1.toDouble(), 1.05) &&
+            G.SCORE_Y0 < 0.953 && G.SCORE_Y1 > 1.019 && G.SCORE_Y1 < 1.17 && G.RESULT_SCORE_MIN == 1_000_000L)
+
     println()
     println("GuildRaidBotEngine tests: passed=$passed failed=$failed")
     if (failed > 0) {

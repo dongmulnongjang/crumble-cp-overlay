@@ -102,10 +102,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnArenaStop: Button
     private var updatingArenaUi = false
 
-    // 길드 토벌전 자동 재도전 (v7.3) 카드
+    // 길드 토벌전 자동 재도전 (v7.3 · v7.6 점수 기록) 카드
     private lateinit var switchGuildRaidAuto: SwitchCompat
     private lateinit var tvGuildRaidStatus: TextView
     private lateinit var btnGuildRaidStop: Button
+    private lateinit var btnGuildRaidResetStats: Button
 
     // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6) 카드
     private lateinit var switchCrumbleDungeonAuto: SwitchCompat
@@ -361,10 +362,11 @@ class MainActivity : AppCompatActivity() {
         tvArenaStatus = findViewById(R.id.tvArenaStatus)
         btnArenaStop = findViewById(R.id.btnArenaStop)
 
-        // 길드 토벌전 자동 재도전 (v7.3) 카드
+        // 길드 토벌전 자동 재도전 (v7.3 · v7.6 점수 기록) 카드
         switchGuildRaidAuto = findViewById(R.id.switchGuildRaidAuto)
         tvGuildRaidStatus = findViewById(R.id.tvGuildRaidStatus)
         btnGuildRaidStop = findViewById(R.id.btnGuildRaidStop)
+        btnGuildRaidResetStats = findViewById(R.id.btnGuildRaidResetStats)
 
         // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6) 카드
         switchCrumbleDungeonAuto = findViewById(R.id.switchCrumbleDungeonAuto)
@@ -481,6 +483,7 @@ class MainActivity : AppCompatActivity() {
         // 길드 토벌전 자동 재도전 (v7.3)
         switchGuildRaidAuto.setOnCheckedChangeListener(guildRaidSwitchListener)
         btnGuildRaidStop.setOnClickListener { stopGuildRaid() }
+        btnGuildRaidResetStats.setOnClickListener { resetGuildRaidScoreStats() }
 
         // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6)
         switchCrumbleDungeonAuto.setOnCheckedChangeListener(crumbleDungeonSwitchListener)
@@ -890,6 +893,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** v7.6: 토벌전 점수 기록(누적 판 수·평균·최근·최고)만 초기화한다. 사용자가 버튼을 눌렀을 때만 지워진다. */
+    private fun resetGuildRaidScoreStats() {
+        val prevCount = Prefs.guildRaidScoreCount(prefs)
+        Prefs.resetGuildRaidScoreStats(prefs)
+        Prefs.appendDiagLog(prefs, "토벌전", "점수 기록 초기화 (누적 " + prevCount + "판 → 0판)")
+        Toast.makeText(this, getString(R.string.guild_raid_stats_reset_toast), Toast.LENGTH_SHORT).show()
+        updateUi()
+        // 오버레이의 토벌전 점수 줄도 바로 갱신된다 (서비스가 안 떠 있으면 스스로 정리)
+        try {
+            val intent = Intent(this, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_GUILD_RAID_REFRESH
+            }
+            startService(intent)
+        } catch (_: Throwable) {
+        }
+    }
+
     // ---------------------------------------------------------------------
     // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6)
     // ---------------------------------------------------------------------
@@ -1273,12 +1293,24 @@ class MainActivity : AppCompatActivity() {
 
         tvArenaStatus.text = "최근 상태: " + Prefs.arenaStatus(prefs)
 
-        // ---- 길드 토벌전 자동 재도전 (v7.3) 카드 ----
+        // ---- 길드 토벌전 자동 재도전 (v7.3 · v7.6 점수 기록) 카드 ----
         switchGuildRaidAuto.setOnCheckedChangeListener(null)
         switchGuildRaidAuto.isChecked = Prefs.isGuildRaidEnabled(prefs)
         switchGuildRaidAuto.setOnCheckedChangeListener(guildRaidSwitchListener)
+        val grScoreCount = Prefs.guildRaidScoreCount(prefs)
+        val grScoreLast = Prefs.guildRaidScoreLast(prefs)
+        val grScoreSum = Prefs.guildRaidScoreSum(prefs)
+        val grScoreMax = Prefs.guildRaidScoreMax(prefs)
+        val grHasScore = grScoreCount > 0 && grScoreLast > 0L
+        val grAvgText = if (grHasScore) GuildRaidBotEngine.formatScore(GuildRaidBotEngine.averageScore(grScoreSum, grScoreCount)) else "-"
+        val grLastText = if (grHasScore) GuildRaidBotEngine.formatScore(grScoreLast) else "-"
+        val grMaxText = if (grHasScore) GuildRaidBotEngine.formatScore(grScoreMax) else "-"
         tvGuildRaidStatus.text = "최근 상태: " + Prefs.guildRaidStatus(prefs) +
-            "\n" + getString(R.string.guild_raid_count_label) + ": " + Prefs.guildRaidCount(prefs) + "회"
+            "\n" + getString(R.string.guild_raid_count_label) + ": " + Prefs.guildRaidCount(prefs) + "회" +
+            "\n" + getString(R.string.guild_raid_score_count_label) + ": " + grScoreCount + "판" +
+            "\n" + getString(R.string.guild_raid_score_avg_label) + ": " + grAvgText +
+            "\n" + getString(R.string.guild_raid_score_last_label) + ": " + grLastText +
+            "\n" + getString(R.string.guild_raid_score_max_label) + ": " + grMaxText
 
         // ---- 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6) 카드 ----
         switchCrumbleDungeonAuto.setOnCheckedChangeListener(null)

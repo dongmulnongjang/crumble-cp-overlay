@@ -59,6 +59,7 @@ class OverlayService : Service() {
         const val ACTION_ARENA_STOP = "com.chunseongjun.crumbleoverlay.action.ARENA_STOP"
         const val ACTION_GUILD_RAID_TEST = "com.chunseongjun.crumbleoverlay.action.GUILD_RAID_TEST"
         const val ACTION_GUILD_RAID_STOP = "com.chunseongjun.crumbleoverlay.action.GUILD_RAID_STOP"
+        const val ACTION_GUILD_RAID_REFRESH = "com.chunseongjun.crumbleoverlay.action.GUILD_RAID_REFRESH"
         const val ACTION_COOKIE_BACKUP = "com.chunseongjun.crumbleoverlay.action.COOKIE_BACKUP"
         const val ACTION_COOKIE_APPLY_RANK = "com.chunseongjun.crumbleoverlay.action.COOKIE_APPLY_RANK"
         const val ACTION_COOKIE_RESTORE = "com.chunseongjun.crumbleoverlay.action.COOKIE_RESTORE"
@@ -227,6 +228,8 @@ class OverlayService : Service() {
         // v7.5: 알바 배지 '정찰 완료!' 알약 왼쪽에 붙은 갈색 다이아 중심 = 알약 중심 − 0.085W (실측 1000325890·1000325898)
         private const val FA_CHAIN_DIAMOND_DX = 0.085
         private const val FA_CHAIN_WAIT_MS = 1800L
+        // v7.6: PT 이관 뒤 오류 복귀로 돌아온 배지는 30초 동안 같은 좌표를 다시 탭하지 않는다
+        private const val FA_CHAIN_FAIL_COOLDOWN_MS = 30_000L
         // v7.5: 돈 아이콘(초록 지폐 + 금색 동전) 스캔 줄 — 아래에서부터 W 비율 · 4슬롯 가로 밴드 (실측 955×2048)
         private const val MONEY_BAND_K_TOP = 0.35
         private const val MONEY_BAND_K_BOTTOM = 0.25
@@ -538,7 +541,15 @@ class OverlayService : Service() {
         CHAIN_CONTINUE
     }
 
-    private class FaBadge(val cx: Int, val cy: Int, val bitmap: Bitmap?, val kind: Int = CrumbsBotEngine.BADGE_KIND_ATTACK)
+    private class FaBadge(
+        val cx: Int,
+        val cy: Int,
+        val bitmap: Bitmap?,
+        val kind: Int = CrumbsBotEngine.BADGE_KIND_ATTACK,
+        val ownPin: Boolean = false,
+        val pinLemon: Double = 0.0,
+        val pinDark: Double = 0.0
+    )
 
     /** v7.5: 돈 아이콘(초록 지폐·금색 동전)을 찾은 슬롯과 탭 좌표 */
     private class MoneyPoint(val slot: Int, val cx: Int, val cy: Int, val px: Int)
@@ -552,6 +563,9 @@ class OverlayService : Service() {
     private var faScoutQueue: MutableList<Point> = ArrayList()   // v7.4: 알바 연계용 갈색 다이아 '정찰 완료!' 배지 좌표
     private var faChainTapPoint: Point? = null                  // v7.5: 지금 탭한 알바 배지 중심 (다이아 재탭용)
     private var faChainTapPhase = 0                              // v7.5: 0=말풍선 중심 탭함 · 1=왼쪽 다이아 탭함
+    // v7.6: PT 이관 뒤 오류 복귀로 돌아왔을 때 같은 배지 무한 루프 방지 (30초 쿨다운 · 그 좌표 1회 건너뛰기)
+    private var faChainCooldownUntil = 0L
+    private var faChainFailPoint: Point? = null
     private var faCandIndex = 0
     private var faHireTaps = 0
     private var faUnlockTaps = 0
@@ -572,6 +586,8 @@ class OverlayService : Service() {
     private var faEnemyPower: Double? = null
     private var faMyPower: Double? = null
     private var faTickets: Int? = null
+    // v7.6: 공격 준비 패널 OCR 에 다이아 소모 문구가 보였는가 (다이아 보호)
+    private var faDiamondWarn = false
     private var faNewCard: CrumbsBotEngine.CardInfo? = null
     private var faCurCard: CrumbsBotEngine.CardInfo? = null
     private var faSlots: List<CrumbsBotEngine.PortalInfo> = emptyList()
@@ -602,7 +618,8 @@ class OverlayService : Service() {
         EXIT_WAIT,
         SCOUT_OPEN,
         SCOUT_SEND,
-        SCOUT_CLOSED
+        SCOUT_CLOSED,
+        ERROR_RECOVER
     }
 
     private class PtRowCap(
@@ -639,6 +656,13 @@ class OverlayService : Service() {
     private var ptTapPendingRow = -1
     private var ptTapHaveBefore = -1
     private var ptMissTaps = 0
+    // v7.6: SELECT 전체 OCR 글자 (머리글 박스가 빈 글자일 때 요건 폴백 판독용)
+    private var ptSelectText = ""
+    private var ptFallbackReqs: List<PartTimeBotEngine.Requirement?> = emptyList()
+    // v7.6: 오류 시 의뢰 지도 자동 복귀 (하단 주황 ↩ 또는 시스템 뒤로가기 최대 2회)
+    private var ptRecoverReason = ""
+    private var ptRecoverTaps = 0
+    private var ptFromFaHandover = false
 
     // ---- 아레나 자동 도전 (v5) 상태 (메인 스레드에서만 읽고 쓴다) ----
     private enum class ArState { START, INFO }
@@ -675,6 +699,9 @@ class OverlayService : Service() {
     private var grAfterCloseMisses = 0
     private var grStartMisses = 0
     private var grLastAttemptAt = 0L
+    // v7.6: 한 판 RESULT 중복 합산 방지 · 전체 텍스트에서 먼저 뽑아 둔 점수
+    private var grScoreRecordedForRun = false
+    private var grPendingTextScore: Long? = null
 
     // ---- 쿠키 레벨 백업 · 1~40위 세팅 · 크럼블 던전 자동 · 원래대로 복구 (v6) 상태 (메인 스레드에서만 읽고 쓴다) ----
     private enum class VdJob { NONE, BACKUP, APPLY, DUNGEON, RESTORE, FULL }
@@ -1016,7 +1043,10 @@ class OverlayService : Service() {
             }
             ACTION_PARTTIME_TEST -> {
                 if (running) {
-                    mainHandler.post { startPartTimePass(true) }
+                    mainHandler.post {
+                        ptFromFaHandover = false
+                        startPartTimePass(true)
+                    }
                 } else {
                     setStatus(getString(R.string.crumbs_status_need_capture))
                 }
@@ -1044,6 +1074,12 @@ class OverlayService : Service() {
             }
             ACTION_GUILD_RAID_STOP -> {
                 mainHandler.post { stopGuildRaid("앱에서 즉시 중지") }
+                return START_NOT_STICKY
+            }
+            ACTION_GUILD_RAID_REFRESH -> {
+                mainHandler.post {
+                    if (running) refreshOverlay() else stopSelf()
+                }
                 return START_NOT_STICKY
             }
             ACTION_COOKIE_BACKUP -> {
@@ -2712,6 +2748,7 @@ class OverlayService : Service() {
         faEnemyPower = null
         faMyPower = null
         faTickets = null
+        faDiamondWarn = false
         faNewCard = null
         faCurCard = null
         faSlots = emptyList()
@@ -3713,6 +3750,61 @@ class OverlayService : Service() {
      *  - 2px 간격으로 훑어 작은 배지도 놓치지 않는다. 스캔 영역은 FA_BADGE_Y0 0.45W 부터(위쪽 포탈 배지 포함).
      *  - 덩어리 수·주황 픽셀 수·통과/탈락 사유를 진단 로그에 남긴다.
      */
+    /**
+     * v7.6: 배지 후보 바로 위 핀 영역을 훑어 [채도 높은 노랑 비율, 어두운 프레임 비율] 을 돌려준다.
+     *  - 영역: 후보 상자 x 좌우 0.02W 여유 · 위로 0.075W ~ 0.004W 위 (실측 1000325850·5854·5737·5890·5898)
+     *  - 노랑: H 50~70° · S>=0.55 · V>=0.75 (노란 곰젤리·보석) / 어둡게: V<=0.42 (남의 프사 검은 초상화 프레임)
+     */
+    private fun measurePinRatios(
+        buffer: ByteBuffer, rowStride: Int, limit: Int, w: Int, h: Int,
+        bx0: Int, by0: Int, bx1: Int, by1: Int
+    ): DoubleArray {
+        val pad = (0.02 * w).toInt()
+        val gx0 = (bx0 - pad).coerceAtLeast(0)
+        val gx1 = (bx1 + pad).coerceAtMost(w)
+        val gy0 = (by0 - (0.075 * w).toInt()).coerceAtLeast(0)
+        val gy1 = (by0 - (0.004 * w).toInt()).coerceAtMost(h)
+        if (gx1 - gx0 < 4 || gy1 - gy0 < 4) return doubleArrayOf(0.0, 1.0)
+        var total = 0
+        var lemon = 0
+        var dark = 0
+        val step = 2
+        var yy = gy0
+        while (yy < gy1) {
+            val row = yy * rowStride
+            var xx = gx0
+            while (xx < gx1) {
+                val idx = row + xx * 4
+                if (idx + 3 < limit) {
+                    val r = buffer.get(idx).toInt() and 0xFF
+                    val g = buffer.get(idx + 1).toInt() and 0xFF
+                    val b = buffer.get(idx + 2).toInt() and 0xFF
+                    total++
+                    val mx = maxOf(r, g, b)
+                    val mn = minOf(r, g, b)
+                    val v = mx / 255.0
+                    val d = (mx - mn).toDouble()
+                    val s = if (mx == 0) 0.0 else d / mx
+                    if (v <= CrumbsBotEngine.OWN_PIN_DARK_MAX_V) {
+                        dark++
+                    } else if (d > 0.0 && s >= CrumbsBotEngine.OWN_PIN_MIN_S && v >= CrumbsBotEngine.OWN_PIN_MIN_V) {
+                        var hue = when (mx) {
+                            r -> ((g - b) / d).let { if (it < 0) it + 6.0 else it }
+                            g -> (b - r) / d + 2.0
+                            else -> (r - g) / d + 4.0
+                        }
+                        hue *= 60.0
+                        if (hue >= CrumbsBotEngine.OWN_PIN_HUE_MIN && hue <= CrumbsBotEngine.OWN_PIN_HUE_MAX) lemon++
+                    }
+                }
+                xx += step
+            }
+            yy += step
+        }
+        if (total <= 0) return doubleArrayOf(0.0, 1.0)
+        return doubleArrayOf(lemon.toDouble() / total, dark.toDouble() / total)
+    }
+
     private fun scanBadgeCandidates(image: Image): List<FaBadge> {
         val w = image.width
         val h = image.height
@@ -3911,10 +4003,14 @@ class OverlayService : Service() {
                 }
                 val cx = (bx0r + bx1r) / 2
                 val cy = (by0r + by1r) / 2
+                // v7.6: 배지 바로 위 핀 영역 색 측정 → 노란 곰젤리(내 포탈) 가드
+                val pin = measurePinRatios(buffer, rowStride, limit, w, h, bx0r, by0r, bx1r, by1r)
+                val ownPin = CrumbsBotEngine.isOwnMiningPin(pin[0], pin[1])
                 if (notes.size < FA_BADGE_MAX_CANDIDATES) {
                     notes.add(cx.toString() + "," + cy.toString() + " " + bw + "x" + bh +
                         " f" + String.format(Locale.US, "%.2f", fill) +
-                        (if (kind == CrumbsBotEngine.BADGE_KIND_DIAMOND) " D" else " A"))
+                        (if (kind == CrumbsBotEngine.BADGE_KIND_DIAMOND) " D" else " A") +
+                        (if (ownPin) " M" + String.format(Locale.US, "%.3f", pin[0]) + "/" + String.format(Locale.US, "%.3f", pin[1]) else ""))
                 }
                 val margin = (w * 0.012f).toInt().coerceAtLeast(4)
                 val cropX0 = (bx0r - margin).coerceAtLeast(0)
@@ -3928,7 +4024,7 @@ class OverlayService : Service() {
                     null
                 }
                 val bmp = if (raw != null) upscaleFactor(raw, 4) else null
-                out.add(FaBadge(cx, cy, bmp, kind))
+                out.add(FaBadge(cx, cy, bmp, kind, ownPin, pin[0], pin[1]))
             }
         }
         val summary = CrumbsBotEngine.describeBadgeScan(orangePx, blobs, out.size, rejects)
@@ -3946,6 +4042,17 @@ class OverlayService : Service() {
             val cand = faCandidates[faCandIndex]
             faCandIndex++
             val bmp = cand.bitmap ?: continue
+            // v7.6: 배지 바로 위 핀 영역이 노란 곰젤리(내 포탈 · 곡괭이질 중) → OCR 안 하고 건넌다
+            if (cand.ownPin) {
+                bmp.recycle()
+                val kindName = if (cand.kind == CrumbsBotEngine.BADGE_KIND_DIAMOND) "알바알약" else "작은배지"
+                diag(
+                    "FA",
+                    "배지 " + faCandIndex + "/" + faCandidates.size + " ('" + kindName + "') 곰젤리 곡괭이 포탈(내 포탈) → 탭 안 함 · 스킵 · 핀 노랑=" +
+                        String.format(Locale.US, "%.3f", cand.pinLemon) + " 흑색=" + String.format(Locale.US, "%.3f", cand.pinDark)
+                )
+                continue
+            }
             val rec = recognizer
             if (rec == null) {
                 bmp.recycle()
@@ -3980,6 +4087,13 @@ class OverlayService : Service() {
         val attackable = CrumbsBotEngine.isAttackableBadgeText(text)
         val scoutDone = CrumbsBotEngine.isScoutDoneBadgeText(text)
         val kindName = if (cand.kind == CrumbsBotEngine.BADGE_KIND_DIAMOND) "알바알약" else "작은배지"
+        // v7.6: 빈 글자(OCR 실패)인 배지는 절대 탭하지 않는다 (실기기 13:40:39 이미 스킵)
+        if (text.isBlank()) {
+            Log.i(TAG, "fa badge skip blank")
+            diag("FA", "배지 " + faCandIndex + "/" + faCandidates.size + " ('" + kindName + "') '(빈글자)' → 탭 안 함 · 스킵")
+            faPost(gen, 120) { faTryNextCandidate(gen) }
+            return
+        }
         if (!attackable && !scoutDone) {
             Log.i(TAG, "fa badge skip: " + text.replace("\n", " "))
             diag("FA", "배지 " + faCandIndex + "/" + faCandidates.size + " ('" + kindName + "') '" + snippet + "' → 스킵")
@@ -4052,6 +4166,22 @@ class OverlayService : Service() {
                 faRetries = 0
                 faUnlockStart(gen)
             }
+            CrumbsBotEngine.Screen.PORTAL_PANEL -> {
+                // v7.6: 탭한 배지가 내 포탈 상세창을 열었으면 수거/보상 버튼을 누르지 않고 곧바로 ↩ 닫고 다음 후보
+                faRetries = 0
+                diag(
+                    "FA",
+                    "내 포탈 상세창(PORTAL_PANEL) 열림 → 보상 안 누르고 ↩ 닫고 다음 후보 · ocr=" +
+                        CrumbsBotEngine.sanitizeDiagSnippet(text, 24)
+                )
+                faSetStatus("내 포탈 상세창 · 보상 안 누르고 닫고 다음")
+                val pt = AutoMoveAccessibilityService.ptClosePoint(screenW.toFloat(), screenH.toFloat())
+                if (!AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())) {
+                    faFinish(getString(R.string.crumbs_tap_failed))
+                    return
+                }
+                faFullProbe(gen, FA_AFTER_CLOSE_MS, FaState.CAND_CONTINUE)
+            }
             CrumbsBotEngine.Screen.MAP -> {
                 if (faRetries < 1) {
                     faRetries++
@@ -4094,6 +4224,7 @@ class OverlayService : Service() {
         faEnemyPower = null
         faMyPower = null
         faTickets = null
+        faDiamondWarn = false
         val r = faRect(FA_HOURS_X0, FA_HOURS_FROM_BOTTOM_TOP, FA_HOURS_X1, FA_HOURS_FROM_BOTTOM_BOTTOM)
         faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 2) { text ->
             if (!faIsActive(gen)) return@faProbeRegion
@@ -4131,6 +4262,8 @@ class OverlayService : Service() {
         faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 2) { text ->
             if (!faIsActive(gen)) return@faProbeRegion
             faTickets = CrumbsBotEngine.parseTickets(text)
+            // v7.6: 티켓 줄 OCR 에 다이아/크리스탈/구매/충전 문구가 섞여 있으면 공격하지 않는다
+            if (CrumbsBotEngine.hasDiamondCostWarning(text)) faDiamondWarn = true
             diag("FA", "raw prep ticket: " + CrumbsBotEngine.sanitizeDiagSnippet(text, 36) + " → 티켓=" + (faTickets ?: "?"))
             val missing = faHours == null || faEnemyPower == null || faMyPower == null
             if (missing) {
@@ -4155,6 +4288,8 @@ class OverlayService : Service() {
             faEnemyPower = faEnemyPower ?: info.enemyPower
             faMyPower = faMyPower ?: info.myPower
             faTickets = faTickets ?: info.tickets
+            // v7.6: 패널 어딘가에 다이아 소모 문구가 보이면 공격하지 않는다
+            if (CrumbsBotEngine.hasDiamondCostWarning(text)) faDiamondWarn = true
             diag(
                 "FA",
                 "raw prep panel: " + CrumbsBotEngine.sanitizeDiagSnippet(text, 90) +
@@ -4180,42 +4315,64 @@ class OverlayService : Service() {
         val strongHours = Prefs.crumbsStrongHours(prefs)
         val autoHire = Prefs.isCrumbsAutoHireEnabled(prefs)
         val decision = CrumbsBotEngine.decidePrep(
-            CrumbsBotEngine.PrepInfo(hours, enemy, mine, tickets), strongHours, autoHire
+            CrumbsBotEngine.PrepInfo(hours, enemy, mine, tickets, faDiamondWarn), strongHours, autoHire
         )
         diag(
             "FA",
             "공격 판단: 누적=" + (hours?.let { CrumbsBotEngine.formatHours(it) } ?: "?") +
                 " 나=" + faFormatPower(mine) + " 상대=" + faFormatPower(enemy) +
                 " 티켓=" + (tickets ?: "?") + " 기준=" + strongHours + "시간 → " + decision.action +
-                (if (decision.hire) " · 곰젤리 최대 고용" else "")
+                (if (decision.hire) " · 곰젤리 최대 고용" else "") +
+                (if (faDiamondWarn) " · 다이아문구" else "")
         )
-        if (tickets != null && tickets <= 0) {
-            faAttackPausedUntil = System.currentTimeMillis() + FA_ATTACK_PAUSE_MS
-            faSetStatus("공격 티켓 없음 · 30분 대기")
-            faCloseXThenFinish(gen, "공격 티켓 없음 · 30분 대기")
-            return
-        }
-        if (hours == null) {
-            faSetStatus("누적 보상 시간 없음 · 공격 안 함")
-            faSkipCandidate(gen)
-            return
-        }
-        if (!CrumbsBotEngine.shouldAttack(mine, enemy, hours, strongHours)) {
-            faSetStatus(
-                "공격 안 함 (나 " + faFormatPower(mine) + " vs 상대 " + faFormatPower(enemy) +
-                    " · " + CrumbsBotEngine.formatHours(hours) + " 누적)"
-            )
-            faSkipCandidate(gen)
-            return
-        }
-        faSetStatus(
-            "공격 결정! (나 " + faFormatPower(mine) + " vs 상대 " + faFormatPower(enemy) +
-                " · " + CrumbsBotEngine.formatHours(hours) + " 누적)"
-        )
-        if (decision.hire) {
-            faHireOpen(gen)
-        } else {
-            faTapAttack(gen)
+        when (decision.action) {
+            CrumbsBotEngine.PrepAction.NO_TICKET -> {
+                // v7.6 다이아 보호: 공격 10/10 소진 → 다음 공격은 다이아 소모. 절대 공격하지 않고 30분 대기
+                diag("FA", "티켓 0/10 → 다이아 보호로 공격 스킵 · 30분 대기")
+                faAttackPausedUntil = System.currentTimeMillis() + FA_ATTACK_PAUSE_MS
+                faSetStatus("티켓 0/10 · 다이아 보호로 공격 스킵 (30분 대기)")
+                faCloseXThenFinish(gen, "티켓 0/10 · 다이아 보호로 공격 스킵")
+                return
+            }
+            CrumbsBotEngine.PrepAction.TICKET_UNREAD -> {
+                // v7.6 다이아 보호: 티켓을 못 읽었으면 다이아를 쓸 수도 있으니 안전하게 공격 안 함
+                diag("FA", "티켓 미판독 → 다이아 보호로 공격 스킵")
+                faSetStatus("티켓 미판독 · 다이아 보호로 공격 스킵")
+                faSkipCandidate(gen)
+                return
+            }
+            CrumbsBotEngine.PrepAction.DIAMOND_GUARD -> {
+                // v7.6 다이아 보호: 패널에 다이아/크리스탈 소모 문구 → 즉시 취소하고 30분 대기
+                diag("FA", "다이아 소모 문구 감지 → 다이아 보호로 공격 스킵 · 30분 대기")
+                faAttackPausedUntil = System.currentTimeMillis() + FA_ATTACK_PAUSE_MS
+                faSetStatus("다이아 소모 감지 · 다이아 보호로 공격 스킵")
+                faCloseXThenFinish(gen, "다이아 소모 감지 · 다이아 보호로 공격 스킵")
+                return
+            }
+            CrumbsBotEngine.PrepAction.NO_HOURS -> {
+                faSetStatus("누적 보상 시간 없음 · 공격 안 함")
+                faSkipCandidate(gen)
+                return
+            }
+            CrumbsBotEngine.PrepAction.SKIP -> {
+                faSetStatus(
+                    "공격 안 함 (나 " + faFormatPower(mine) + " vs 상대 " + faFormatPower(enemy) +
+                        " · " + CrumbsBotEngine.formatHours(hours ?: 0.0) + " 누적)"
+                )
+                faSkipCandidate(gen)
+                return
+            }
+            CrumbsBotEngine.PrepAction.ATTACK -> {
+                faSetStatus(
+                    "공격 결정! (나 " + faFormatPower(mine) + " vs 상대 " + faFormatPower(enemy) +
+                        " · " + CrumbsBotEngine.formatHours(hours ?: 0.0) + " 누적)"
+                )
+                if (decision.hire) {
+                    faHireOpen(gen)
+                } else {
+                    faTapAttack(gen)
+                }
+            }
         }
     }
 
@@ -4353,6 +4510,19 @@ class OverlayService : Service() {
     }
 
     private fun faOnBattleWait(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        // v7.6 다이아 보호 2중 가드: 공격하기 탭 뒤 다이아·구매·부족·충전 확인 팝업이 뜨면 확인을 누르지 않고 닫는다
+        if (CrumbsBotEngine.hasDiamondConfirmPopup(text)) {
+            diag(
+                "FA",
+                "공격 후 다이아 소모 확인 팝업 감지 → 확인 안 누름 · 다이아 보호로 공격 취소 · ocr=" +
+                    CrumbsBotEngine.sanitizeDiagSnippet(text, 36)
+            )
+            faSetStatus("다이아 소모 팝업 감지 · 공격 취소")
+            // 확인 버튼은 절대 누르지 않는다 — 시스템 뒤로가기로 팝업만 닫고 이번 바퀴를 끝낸다
+            AutoMoveAccessibilityService.pressBack()
+            faPost(gen, FA_AFTER_CLOSE_MS) { faFinish("다이아 보호로 공격 취소 · 확인 팝업 닫음") }
+            return
+        }
         when (screen) {
             CrumbsBotEngine.Screen.BATTLE_RESULT -> {
                 val pt = AutoMoveAccessibilityService.advancePoint(screenW.toFloat(), screenH.toFloat())
@@ -4863,8 +5033,17 @@ class OverlayService : Service() {
     /** 공격 스캔에서 모아 둔 갈색 다이아 "정찰 완료!" 배지를 하나씩 탭한다. 모두 비면 대기로 종료. */
     private fun faChainTapScout(gen: Int) {
         if (!faIsActive(gen)) return
+        val now = System.currentTimeMillis()
         while (faScoutQueue.isNotEmpty()) {
             val pt = faScoutQueue.removeAt(0)
+            // v7.6: PT 이관 뒤 오류 복귀로 돌아온 배지는 30초 동안 같은 좌표를 건너뛴다 (무한 루프 방지)
+            val failPt = faChainFailPoint
+            if (now < faChainCooldownUntil && failPt != null &&
+                Math.abs(failPt.x - pt.x) <= 40 && Math.abs(failPt.y - pt.y) <= 40
+            ) {
+                diag("FA", "연계: 실패 쿨다운 중인 배지 건너뜀 (" + pt.x + "," + pt.y + ") · 남은 후보 " + faScoutQueue.size)
+                continue
+            }
             val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
             if (!ok) {
                 faFinish(getString(R.string.crumbs_tap_failed))
@@ -4957,6 +5136,7 @@ class OverlayService : Service() {
                 CrumbsBotEngine.sanitizeDiagSnippet(text, 24)
         )
         faFinish("아르바이트 연계 · " + ptScreen + " 화면 → 아르바이트 자동화로 넘김")
+        ptFromFaHandover = true
         mainHandler.post { startPartTimePass(false) }
     }
 
@@ -5005,6 +5185,7 @@ class OverlayService : Service() {
         if (!AutoMoveAccessibilityService.isRunning()) return
         val now = System.currentTimeMillis()
         if (ptLastAttemptAt > 0L && now - ptLastAttemptAt < PT_INTERVAL_MS) return
+        ptFromFaHandover = false
         startPartTimePass(false)
     }
 
@@ -5057,6 +5238,10 @@ class OverlayService : Service() {
         ptTapPendingRow = -1
         ptTapHaveBefore = -1
         ptMissTaps = 0
+        ptSelectText = ""
+        ptFallbackReqs = emptyList()
+        ptRecoverReason = ""
+        ptRecoverTaps = 0
         ptSetStatus(if (manual) "1회 테스트 시작 · 화면 확인" else "아르바이트 자동 시작 · 화면 확인")
         ptFullProbe(gen, OVERLAY_SETTLE_MS, PtState.START)
     }
@@ -5099,6 +5284,70 @@ class OverlayService : Service() {
         diag("PT", "종료: " + message)
         Log.i(TAG, "parttime finished: " + ptStatusLine(message))
         refreshOverlay()
+    }
+
+    // ---------------------------------------------------------------------
+    // v7.6: 오류 시 자동 복귀 → 의뢰 지도
+    //   자격 요건을 못 읽음 / 필터 못 열림 / 쿠키 선택 실패 등으로 멈출 때 SELECT·POSTER 에서
+    //   얼어붙지 않고, 하단 가운데 주황 ↩(ptClosePoint) 또는 시스템 뒤로가기를 최대 2회 눌러
+    //   의뢰 지도(MAP)로 돌아간다. FA 가 넘겼으면 같은 배지 30초 쿨다운 · 그 좌표 1회 건너뛰기.
+    // ---------------------------------------------------------------------
+
+    private fun ptNoteErrorRecovered() {
+        if (!ptFromFaHandover) return
+        ptFromFaHandover = false
+        faChainCooldownUntil = System.currentTimeMillis() + FA_CHAIN_FAIL_COOLDOWN_MS
+        faChainFailPoint = faChainTapPoint?.let { Point(it.x, it.y) }
+        diag(
+            "FA",
+            "연계 실패 쿨다운 " + (FA_CHAIN_FAIL_COOLDOWN_MS / 1000) + "초 · 배지 (" +
+                (faChainFailPoint?.x ?: -1) + "," + (faChainFailPoint?.y ?: -1) + ") 1회 건너뜀"
+        )
+    }
+
+    /** 오류로 멈출 때: 먼저 의뢰 지도로 돌아가도록 복귀를 시도한다 (최대 2회 뒤로가기). */
+    private fun ptErrorRecover(gen: Int, reason: String) {
+        if (!ptIsActive(gen)) return
+        ptRecoverReason = reason
+        ptRecoverTaps = 0
+        diag("PT", "오류 복귀 → 의뢰 지도 이동 (" + reason + ")")
+        ptSetStatus("오류 복귀 → 의뢰 지도 이동")
+        ptRecoverStep(gen, false)
+    }
+
+    private fun ptRecoverStep(gen: Int, useSystemBack: Boolean) {
+        if (!ptIsActive(gen)) return
+        if (ptRecoverTaps >= 2) {
+            ptNoteErrorRecovered()
+            ptFinish("오류 복귀 실패 · 중지 (" + ptRecoverReason + ")")
+            return
+        }
+        ptRecoverTaps++
+        val type: String
+        val ok: Boolean
+        if (useSystemBack) {
+            type = "시스템 뒤로가기"
+            ok = AutoMoveAccessibilityService.pressBack()
+        } else {
+            type = "하단 주황 ↩"
+            val pt = AutoMoveAccessibilityService.ptClosePoint(screenW.toFloat(), screenH.toFloat())
+            ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+        }
+        diag("PT", "오류 복귀 " + ptRecoverTaps + "/2 · " + type + " tap=" + ok)
+        ptFullProbe(gen, 900, PtState.ERROR_RECOVER)
+    }
+
+    private fun ptOnErrorRecover(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
+        if (!ptIsActive(gen)) return
+        if (screen == PartTimeBotEngine.Screen.MAP) {
+            diag("PT", "오류 복귀 → 의뢰 지도 이동 완료 (" + ptRecoverReason + ")")
+            ptNoteErrorRecovered()
+            ptFinish("오류 복귀 완료 · 의뢰 지도")
+            return
+        }
+        diag("PT", "오류 복귀 확인: 화면=" + screen + " · ocr=" + CrumbsBotEngine.sanitizeDiagSnippet(text, 28))
+        // 의뢰중(PLAYING) 같이 하단 주황 ↩ 가 없는 화면은 두 번째에 시스템 뒤로가기를 쓴다
+        ptRecoverStep(gen, screen == PartTimeBotEngine.Screen.PLAYING)
     }
 
     private fun ptProbeRegion(
@@ -5175,6 +5424,8 @@ class OverlayService : Service() {
     private fun ptOnProbe(gen: Int, text: String) {
         if (!ptIsActive(gen)) return
         val screen = PartTimeBotEngine.classifyScreen(text)
+        // v7.6: SELECT 화면 전체 OCR 글자를 보관한다 (머리글 박스 빈 글자일 때 요건 폴백 판독용)
+        if (screen == PartTimeBotEngine.Screen.SELECT) ptSelectText = text
         diag("PT", "판별 " + ptState + " → " + screen + " · ocr=" + CrumbsBotEngine.sanitizeDiagSnippet(text))
         when (ptState) {
             PtState.START -> ptOnStart(gen, text, screen)
@@ -5187,6 +5438,7 @@ class OverlayService : Service() {
             PtState.SCOUT_OPEN -> ptOnScoutOpen(gen, text, screen)
             PtState.SCOUT_SEND -> ptOnScoutSend(gen, text, screen)
             PtState.SCOUT_CLOSED -> ptOnScoutClosed(gen, text, screen)
+            PtState.ERROR_RECOVER -> ptOnErrorRecover(gen, text, screen)
             else -> ptFinish("알 수 없는 상태")
         }
     }
@@ -5229,7 +5481,7 @@ class OverlayService : Service() {
                 } else {
                     ptRetries = 0
                     diag("PT", "아르바이트 화면 미인식 · ocr=" + CrumbsBotEngine.sanitizeDiagSnippet(text))
-                    ptFinish("아르바이트 화면 아님 · 대기")
+                    ptErrorRecover(gen, "아르바이트 화면 아님 · 대기")
                 }
             }
         }
@@ -5374,31 +5626,61 @@ class OverlayService : Service() {
                     }
                     ptOcrBitmap(hdrBmp, gen) { hdrText ->
                         if (!ptIsActive(gen)) return@ptOcrBitmap
-                        val header = PartTimeBotEngine.parseHeader(hdrText)
+                        val boxHeader = PartTimeBotEngine.parseHeader(hdrText)
                         ptOcrBitmap(supBmp, gen) { supText ->
                             if (!ptIsActive(gen)) return@ptOcrBitmap
                             val sc = PartTimeBotEngine.parseSuperClear(supText)
                             if (sc != null) ptPickedLocal = sc.picked
+                            // v7.6: 머리글 박스가 비었으면 방금 읽은 SELECT 전체 OCR 글자로 폴백한다
+                            //   실기기 로그: hdr='(빈글자)' 인데 전체 OCR 에는 "방어형 쿠키 포함" 이 그대로 있었다
+                            var fbHeader: PartTimeBotEngine.Header? = null
+                            var fbReqs: List<PartTimeBotEngine.Requirement> = emptyList()
+                            if (boxHeader == null) {
+                                fbHeader = PartTimeBotEngine.parseHeader(ptSelectText)
+                                fbReqs = PartTimeBotEngine.parseRequirementLines(ptSelectText)
+                            }
+                            val header = boxHeader ?: fbHeader
+                            val headLabel = when {
+                                header != null -> (if (boxHeader == null) "폴백 " else "") + header.satisfied + "/" + header.total
+                                fbReqs.isNotEmpty() -> "폴백 요건 " + fbReqs.size + "줄"
+                                else -> "못읽음"
+                            }
                             diag(
                                 "PT",
-                                "자격요건 머리글=" + (header?.let { it.satisfied.toString() + "/" + it.total } ?: "못읽음") +
+                                "자격요건 머리글=" + headLabel +
                                     " · hdr='" + CrumbsBotEngine.sanitizeDiagSnippet(hdrText, 24) +
                                     "' super='" + CrumbsBotEngine.sanitizeDiagSnippet(supText, 24) +
                                     "' picked=" + ptPickedLocal
                             )
-                            if (header == null) {
+                            if (boxHeader == null && (fbHeader != null || fbReqs.isNotEmpty())) {
+                                diag(
+                                    "PT",
+                                    "자격요건 폴백 판독: '" + CrumbsBotEngine.sanitizeDiagSnippet(ptSelectText, 60) + "' → " +
+                                        (if (fbHeader != null) "머리글 " + fbHeader.satisfied + "/" + fbHeader.total + " · " else "") +
+                                        fbReqs.joinToString(" / ") { it.describe() }
+                                )
+                            }
+                            if (header == null && fbReqs.isEmpty()) {
                                 if (ptRetries < 2) {
                                     ptRetries++
                                     ptReadSelectInfo(gen, 400)
                                 } else {
                                     ptRetries = 0
-                                    ptFinish("자격 요건을 못 읽음 · 중지")
+                                    ptErrorRecover(gen, "자격 요건을 못 읽음 · 중지")
                                 }
                                 return@ptOcrBitmap
                             }
                             ptRetries = 0
-                            ptHeaderSatisfied = header.satisfied
-                            ptHeaderTotal = header.total.coerceIn(1, PT_ROW_MAX)
+                            if (header != null) {
+                                ptHeaderSatisfied = header.satisfied
+                                ptHeaderTotal = header.total.coerceIn(1, PT_ROW_MAX)
+                                ptFallbackReqs = if (fbReqs.isEmpty()) emptyList() else
+                                    (0 until ptHeaderTotal).map { i -> fbReqs.getOrNull(i) }
+                            } else {
+                                ptFallbackReqs = fbReqs.take(PT_ROW_MAX).map { it as PartTimeBotEngine.Requirement? }
+                                ptHeaderSatisfied = 0
+                                ptHeaderTotal = ptFallbackReqs.size.coerceIn(1, PT_ROW_MAX)
+                            }
                             ptReadRows(gen)
                         }
                     }
@@ -5494,7 +5776,20 @@ class OverlayService : Service() {
         val sat = PartTimeBotEngine.isRowSatisfied(cap.checkBright, cap.titleWhite)
         ptOcrBitmap(cap.title, gen) { titleText ->
             if (!ptIsActive(gen)) return@ptOcrBitmap
-            val req = PartTimeBotEngine.parseRequirement(titleText)
+            var req = PartTimeBotEngine.parseRequirement(titleText)
+            if ((req == null || req.category == PartTimeBotEngine.Category.UNKNOWN || req.values.isEmpty()) &&
+                idx < ptFallbackReqs.size
+            ) {
+                val fb = ptFallbackReqs[idx]
+                if (fb != null) {
+                    diag(
+                        "PT",
+                        "요건 " + (idx + 1) + "/" + n + " 폴백 요건 사용: " + fb.describe() +
+                            " · 박스 ocr='" + CrumbsBotEngine.sanitizeDiagSnippet(titleText, 20) + "'"
+                    )
+                    req = fb
+                }
+            }
             ptOcrBitmap(cap.counter, gen) { cntText ->
                 if (!ptIsActive(gen)) return@ptOcrBitmap
                 reqs.add(req)
@@ -5542,22 +5837,22 @@ class OverlayService : Service() {
             if (progressed) ptMissTaps = 0 else ptMissTaps++
             ptTapPendingRow = -1
             if (ptMissTaps >= 2) {
-                ptFinish("요건 진전 없음 · 중지")
+                ptErrorRecover(gen, "요건 진전 없음 · 중지")
                 return
             }
         }
         when (plan.kind) {
             PartTimeBotEngine.PlanKind.ALL_SATISFIED -> ptGoStartCheck(gen)
-            PartTimeBotEngine.PlanKind.UNREADABLE -> ptFinish("자격 요건을 해석 못함 · 중지")
+            PartTimeBotEngine.PlanKind.UNREADABLE -> ptErrorRecover(gen, "자격 요건을 해석 못함 · 중지")
             PartTimeBotEngine.PlanKind.PICK_FOR_ROW -> {
                 val req = plan.requirement
                 if (req == null || plan.need <= 0 || ptTileTaps >= PT_MAX_TILE_TAPS) {
-                    ptFinish("쿠키를 더 고를 수 없어요 · 중지")
+                    ptErrorRecover(gen, "쿠키를 더 고를 수 없어요 · 중지")
                     return
                 }
                 val deselect = PartTimeBotEngine.filterDeselectIds(req)
                 if (deselect.isEmpty()) {
-                    ptFinish("요건을 필터로 찾을 수 없어요 · 중지")
+                    ptErrorRecover(gen, "요건을 필터로 찾을 수 없어요 · 중지")
                     return
                 }
                 ptCurrentRow = plan.rowIndex
@@ -5605,7 +5900,7 @@ class OverlayService : Service() {
                 } else {
                     ptRetries = 0
                     diag("PT", "골라보기 필터 미인식 · ocr=" + CrumbsBotEngine.sanitizeDiagSnippet(text, 32))
-                    ptFinish("골라보기 필터를 열지 못했어요 · 중지")
+                    ptErrorRecover(gen, "골라보기 필터를 열지 못했어요 · 중지")
                 }
             }
         }
@@ -5642,7 +5937,7 @@ class OverlayService : Service() {
                     ptFullProbe(gen, 700, PtState.FILTER_CLOSE_WAIT)
                 } else {
                     ptRetries = 0
-                    ptFinish("필터 팝업을 닫지 못했어요 · 중지")
+                    ptErrorRecover(gen, "필터 팝업을 닫지 못했어요 · 중지")
                 }
             }
             PartTimeBotEngine.Screen.SELECT -> {
@@ -5657,7 +5952,7 @@ class OverlayService : Service() {
                     ptFullProbe(gen, 600, PtState.FILTER_CLOSE_WAIT)
                 } else {
                     ptRetries = 0
-                    ptFinish("동행 쿠키 화면을 확인하지 못했어요 · 중지")
+                    ptErrorRecover(gen, "동행 쿠키 화면을 확인하지 못했어요 · 중지")
                 }
             }
         }
@@ -5814,7 +6109,7 @@ class OverlayService : Service() {
                     ptFullProbe(gen, 600, PtState.START_CHECK)
                 } else {
                     ptRetries = 0
-                    ptFinish("동행 쿠키 화면 아님 · 중지")
+                    ptErrorRecover(gen, "동행 쿠키 화면 아님 · 중지")
                 }
             }
         }
@@ -5844,7 +6139,7 @@ class OverlayService : Service() {
             ptStartFilter(gen, emptyList(), "FILL", fill)
             return
         }
-        ptFinish("아르바이트 시작 버튼이 비활성 · 중지")
+        ptErrorRecover(gen, "아르바이트 시작 버튼이 비활성 · 중지")
     }
 
     private fun ptOnPlaying(gen: Int, text: String, screen: PartTimeBotEngine.Screen) {
@@ -5862,7 +6157,7 @@ class OverlayService : Service() {
             }
             else -> {
                 if (ptPolls >= PT_MAX_POLLS) {
-                    ptFinish("의뢰 결과 대기 시간 초과 · 중지")
+                    ptErrorRecover(gen, "의뢰 결과 대기 시간 초과 · 중지")
                 } else {
                     ptPolls++
                     ptFullProbe(gen, PT_POLL_MS, PtState.PLAYING)
@@ -5888,7 +6183,7 @@ class OverlayService : Service() {
                     ptFullProbe(gen, 1000, PtState.RESULT_WAIT)
                 } else {
                     ptRetries = 0
-                    ptFinish("결과 화면을 닫지 못했어요 · 중지")
+                    ptErrorRecover(gen, "결과 화면을 닫지 못했어요 · 중지")
                 }
             }
             else -> {
@@ -6417,6 +6712,8 @@ class OverlayService : Service() {
         grCloseRetries = 0
         grAfterCloseMisses = 0
         grStartMisses = 0
+        grScoreRecordedForRun = false
+        grPendingTextScore = null
         grSetStatus(if (manual) "1회 테스트 시작 · 화면 확인" else "길드 토벌전 자동 시작 · 화면 확인")
         grFullProbe(gen, OVERLAY_SETTLE_MS, GrState.START)
     }
@@ -6561,8 +6858,72 @@ class OverlayService : Service() {
         grTapCount++
         grLobbyMisses = 0
         grBattlePolls = 0
+        // v7.6: 새 한 판 시작 — 이번 판의 점수 기록 가드를 푼다 (도전하기! 탭 시 false 리셋)
+        grScoreRecordedForRun = false
+        grPendingTextScore = null
         grSetStatus("도전하기! 탭 → 전투 시작 기다리는 중")
         grFullProbe(gen, GuildRaidBotEngine.AFTER_TAP_MS, GrState.BATTLE_WAIT)
+    }
+
+    // ---- v7.6: 결과 화면 최종 점수 기록 (결과 크롭 OCR 우선 · 전체 텍스트 폴백) ----
+
+    /** 결과 화면 점수 크롭: x 0.02..0.98W · 위에서부터 0.93..1.05W (e_03~e_06 320×687 실측) */
+    private fun grScoreRect(): IntArray {
+        val w = screenW
+        val h = screenH
+        return intArrayOf(
+            (GuildRaidBotEngine.SCORE_X0 * w).toInt(),
+            (GuildRaidBotEngine.SCORE_Y0 * w).toInt(),
+            (GuildRaidBotEngine.SCORE_X1 * w).toInt(),
+            minOf(h, (GuildRaidBotEngine.SCORE_Y1 * w).toInt())
+        )
+    }
+
+    private fun grRecordScore(gen: Int, score: Long, source: String) {
+        if (!grIsActive(gen)) return
+        if (grScoreRecordedForRun) return
+        if (score <= 0L) return
+        grScoreRecordedForRun = true
+        val count = Prefs.addGuildRaidScore(prefs, score)
+        val avg = GuildRaidBotEngine.averageScore(Prefs.guildRaidScoreSum(prefs), count)
+        diag(
+            "토벌전",
+            "점수 기록 #" + count + ": " + GuildRaidBotEngine.formatScore(score) +
+                " · 평균 " + GuildRaidBotEngine.formatScore(avg) + " (" + source + ")"
+        )
+        refreshOverlay()
+    }
+
+    /**
+     * RESULT 진입: ① 전체 OCR 글자에서 점수를 먼저 뽑아 두고 ② 점수 크롭 OCR 을 곧바로 병행 시작한다.
+     * 결과 화면이 닫히기 전(RESULT_SETTLE_MS 0.6초) X 탭을 늦추지 않도록 캡처를 바로 걸어 둔다.
+     */
+    private fun grOnResultDetected(gen: Int, text: String) {
+        if (!grIsActive(gen)) return
+        val textScore = GuildRaidBotEngine.parseResultScore(text)
+        if (textScore != null) grPendingTextScore = textScore
+        if (grScoreRecordedForRun) return
+        val r = grScoreRect()
+        if (r[2] <= r[0] || r[3] <= r[1]) return
+        mainHandler.post {
+            if (!grIsActive(gen)) return@post
+            // 오버레이를 숨기는 대기(약 0.24초) 없이 바로 캡처한다 — 점수 줄은 화면 가운데라 접힌 알약과 겹치지 않는다
+            captureRegionNow(r[0], r[1], r[2], r[3], 1, false) { bmp ->
+                grOcrBitmap(bmp, gen) { cropText ->
+                    if (!grIsActive(gen)) return@grOcrBitmap
+                    val cropScore = GuildRaidBotEngine.parseResultScore(cropText)
+                    diag(
+                        "토벌전",
+                        "점수 크롭 ocr='" + CrumbsBotEngine.sanitizeDiagSnippet(cropText, 30) + "' → " +
+                            (cropScore?.let { GuildRaidBotEngine.formatScore(it) } ?: "?")
+                    )
+                    val score = cropScore ?: grPendingTextScore
+                    if (score != null) {
+                        grRecordScore(gen, score, if (cropScore != null) "결과 크롭" else "전체 텍스트 폴백")
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -6579,6 +6940,11 @@ class OverlayService : Service() {
         }
         mainHandler.postDelayed({
             if (!grIsActive(gen)) return@postDelayed
+            // v7.6: 점수 크롭 OCR 이 X 탭 전에 끝나지 않았으면, 결과 화면에서 이미 읽어 둔 전체 텍스트 점수로 기록한다
+            if (!grScoreRecordedForRun) {
+                val pending = grPendingTextScore
+                if (pending != null) grRecordScore(gen, pending, "전체 텍스트 폴백")
+            }
             val pt = AutoMoveAccessibilityService.guildRaidClosePoint(screenW.toFloat(), screenH.toFloat())
             if (!grTapPoint(pt, gen)) return@postDelayed
             grSetStatus("결과 화면 X 탭 → 길드 토벌전 복귀 확인")
@@ -6610,6 +6976,7 @@ class OverlayService : Service() {
             GuildRaidBotEngine.Screen.RESULT -> {
                 // 결과 화면에서 켠 경우: 점수 카운트·X 표시를 기다렸다가 닫고 로비로 (횟수는 세지 않음)
                 grSetStatus("BATTLE OVER! 결과 화면 · X 닫기 준비")
+                grOnResultDetected(gen, text)
                 grCloseResult(gen, GuildRaidBotEngine.RESULT_SETTLE_MS, false)
             }
             GuildRaidBotEngine.Screen.BATTLE -> {
@@ -6634,6 +7001,7 @@ class OverlayService : Service() {
     private fun grOnBattleWait(gen: Int, text: String, screen: GuildRaidBotEngine.Screen) {
         when (screen) {
             GuildRaidBotEngine.Screen.RESULT -> {
+                grOnResultDetected(gen, text)
                 grCloseResult(gen, GuildRaidBotEngine.RESULT_SETTLE_MS, true)
             }
             GuildRaidBotEngine.Screen.LOBBY -> {
@@ -8064,6 +8432,9 @@ class OverlayService : Service() {
             arenaStatus = Prefs.arenaStatus(prefs),
             guildRaid = Prefs.isGuildRaidEnabled(prefs),
             guildRaidStatus = Prefs.guildRaidStatus(prefs),
+            guildRaidScoreCount = Prefs.guildRaidScoreCount(prefs),
+            guildRaidScoreSum = Prefs.guildRaidScoreSum(prefs),
+            guildRaidScoreLast = Prefs.guildRaidScoreLast(prefs),
             cookieDungeon = Prefs.isCrumbleDungeonAutoEnabled(prefs),
             cookieStatus = Prefs.cookieRankStatus(prefs)
         )

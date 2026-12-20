@@ -497,6 +497,49 @@
 - 단위 테스트 25개 추가 (`CrumbsBotEngineTest` 21 · `PartTimeBotEngineTest` 4)
 
 
+
+---
+
+## 3-14. v7.6 — 실기기 로그(13:40~13:44)로 고친 4곳 + 다이아 보호 (토벌전 점수 기록 · 알바 자격요건 폴백 · 오류 복귀 · 곰젤리 포탈 제외)
+
+실기기(S23 Ultra) `[FA]`·`[PT]`·`[토벌전]` 진단 로그와 영상 프레임을 그대로 따라가 고쳤어요.
+
+- **① 길드 토벌전 점수 기록 · 누적 판 수 · 평균 · `기록 초기화`**
+  - 한 판 `BATTLE OVER!` 결과 화면에서 **최종 점수**(큰 콤마 숫자, 예 `352,475,570`)를 읽어 **영구 누적**해요: 누적 합·판 수·최근 점수·최고 점수. 앱을 껐다 켜거나 스위치를 꺼도 유지되고, **`기록 초기화` 버튼**을 누를 때만 0으로 돌아가요.
+  - 점수는 결과 화면 점수 전용 크롭(`x 0.02~0.98W · 위에서부터 0.93~1.05W`) OCR 로 먼저 읽고, 결과 화면 전체 OCR 글자(`352,475,570`)를 폴백으로 써요. `길드 순위 3rd`·`Lv.140`·`%`·`4P 328T` 같은 작은 숫자는 점수로 보지 않아요. OCR 이 `0→O`, `1→I` 로 읽어도 보정해요.
+  - 한 판에 한 번만 기록하도록 `grScoreRecordedForRun` 가드를 두고 `도전하기!` 탭 때 리셋해요. 기존 **2초 컷 재도전 속도**(0.6초 뒤 X → 0.45초 뒤 로비 확인)는 그대로예요 — 점수 크롭 OCR 은 X 탭을 기다리지 않고 병행해서 0.6초 안에 끝나고, 늦으면 전체 OCR 점수를 쓴 뒤 X 를 눌러요.
+  - **오버레이**: `최근 토벌전:` 아래 한 줄 `N판 · 평균 X,XXX · 최근 Y,YYY` (점수 읽기 전 `N판 · 점수 대기 중`). **앱 메인 카드**: `누적 판 수 / 평균 점수 / 최근 점수 / 최고 점수` + **`기록 초기화` 버튼**.
+  - 진단 로그: `[토벌전] 점수 기록 #N: 352,475,570 · 평균 361,713,195` · `점수 크롭 ocr='…' → …`
+- **② 아르바이트 자격 요건 `hdr='(빈글자)'` 해결**
+  - 실기기 13:40:49 로그: 전체 `SELECT` OCR 에는 `방어형 쿠키 포함` 이 정확히 찍혔는데, 작은 머리글 박스(`ptHeaderBox`)만 빈 글자로 나와 멈췄어요(요건이 1줄이면 머리글이 0.637~0.665W 로 내려와 박스 아래 0.645W 를 벗어나요).
+  - 머리글 박스가 비었거나 `자격 요건` 을 못 읽으면 방금 읽은 **SELECT 전체 화면 OCR 글자**에서 머리글(`parseHeader`)과 요건 줄(`parseRequirementLines`)을 **바로 폴백 판독**해요.
+  - `PartTimeBotEngine.parseRequirement` 가 `방어형 쿠키 포함`(역할 방어형/근거리형/원거리형/지원형, 속성 불/물/풀/빛/어둠, 등급 TSSR/SP/SSR/SR/R/U/C + `포함`·`쿠키`·`이상` 변형)를 정확히 해석해요.
+  - 진단 로그: `[PT] 자격요건 폴백 판독: '…' → 방어 1명` · `요건 N/M 폴백 요건 사용: …`
+- **③ 오류·멈춤 시 `의뢰 지도`로 자동 복귀**
+  - 자격 요건을 못 읽음 · 필터 못 열림 · 쿠키 선택 실패 · 시작 버튼 비활성 · 결과 닫기 실패 등으로 멈출 때 `SELECT`/`POSTER` 에 얼어붙지 않고, 하단 가운데 주황 `↩`(또는 시스템 뒤로가기)를 **최대 2회** 눌러 `의뢰 지도`(`MAP`)로 돌아가요.
+  - 진단 로그: `[PT] 오류 복귀 → 의뢰 지도 이동 (이유)` · `오류 복귀 1/2 · 하단 주황 ↩` · `오류 복귀 완료 · 의뢰 지도`
+  - FA 가 넘긴 경우에는 PT 복귀 뒤 **30초 실패 쿨다운**으로 같은 배지 좌표를 1회 건너뛰어 무한 루프를 막아요(`연계 실패 쿨다운 30초 · 배지 (x,y) 1회 건너뜀`).
+- **④ 곰젤리가 곡괭이질하는 포탈(내 포탈) 탭 제외**
+  - 배지 후보 **바로 위 핀 영역**을 픽셀로 재서, 어두운 초상화 프레임이 없고(`V≤0.42` 비율 < 0.028) 채도 높은 노랑(노란 곰젤리)이 보이면(≥ 0.003) **내 포탈로 보고 탭하지 않아요**(`곰젤리 곡괭이 포탈(내 포탈) → 탭 안 함 · 스킵`). 실측 `1000325850·5854·5737·5890·5898` 로 남의 포탈 배지는 그대로 통과함을 확인했어요.
+  - 작은 배지가 **빈 글자**(`(빈글자)`)면 아예 탭하지 않고 스킵해요(로그 13:40:39 이미 스킵).
+  - 탭한 배지가 **내 포탈 상세창(`PORTAL_PANEL`)** 을 열면 `보상 받기`·수거 버튼을 누르지 않고 곧바로 `↩` 닫고 다음 후보로 넘어가요.
+- **⑤ 다이아 보호 — 쟁탈전 공격 10/10 소진 뒤 다이아로 공격하지 않음**
+  - `공격 준비(PREP)` 에서 티켓이 **`0/10`** 이면 **절대 공격하지 않고** 30분 대기(`NO_TICKET`), 티켓을 **못 읽었을 때(`null`)** 도 다이아를 쓸 수 있으니 **공격하지 않고 안전 스킵**(`TICKET_UNREAD`)해요.
+  - 패널 OCR 에 **`다이아` · `크리스탈` · `재화 부족` · `구매` · `추가 공격` · `충전`** 문구가 보이면 즉시 취소(`DIAMOND_GUARD`)해요.
+  - `공격하기` 탭 뒤 `다이아`·`구매`·`부족`·`충전` 확인 팝업이 뜨면 **확인을 누르지 않고** 시스템 뒤로가기로 닫은 뒤 공격을 중단해요.
+  - 진단 로그: `[FA] 티켓 0/10 → 다이아 보호로 공격 스킵` · `티켓 미판독 → 다이아 보호로 공격 스킵` · `다이아 소모 문구 감지 → 다이아 보호로 공격 스킵` · `공격 후 다이아 소모 확인 팝업 감지 → 확인 안 누름`
+  - ※ 아레나 자동 도전의 다이아 새로고침은 기존 그대로(이 보호는 쟁탈전 공격에만 적용)예요.
+
+### 어떻게 동작하나요?
+- `GuildRaidBotEngine`: `parseResultScore` (콤마 3자리×2 이상 = 7자리 이상 · `O/o/Q/D→0`, `I/l/|→1` · 최대값) · `formatScore` · `averageScore` · `formatStatsSummary` · `SCORE_*` (0.02~0.98W · 0.93~1.05W)
+- `Prefs`: `KEY_GUILD_RAID_SCORE_SUM / _COUNT / _LAST / _MAX` · `guildRaidScoreSum/Count/Last/Max` · `addGuildRaidScore` · `resetGuildRaidScoreStats` (버튼을 눌렀을 때만 0)
+- `OverlayService`: `grOnResultDetected` / `grScoreRect` / `grRecordScore` / `grScoreRecordedForRun` / `grPendingTextScore` · `ACTION_GUILD_RAID_REFRESH` · `tvGuildRaidStats` · `btnGuildRaidResetStats`
+- `PartTimeBotEngine`: `parseRequirementLines` (전체 SELECT OCR 폴백) · `REQ_KEY_RX` · `parseRequirement` (`방어형 쿠키 포함`)
+- `OverlayService` (PT): `ptSelectText` · `ptFallbackReqs` · `ptErrorRecover` / `ptRecoverStep` / `ptOnErrorRecover` / `ptNoteErrorRecovered` · `PtState.ERROR_RECOVER` · `FA_CHAIN_FAIL_COOLDOWN_MS 30000`
+- `CrumbsBotEngine`: `isOwnMiningPin` (`OWN_PIN_DARK_MAX 0.028` · `OWN_PIN_LEMON_MIN 0.003` · H 50~70° · S≥0.55 · V≥0.75) · `hasDiamondCostWarning` · `hasDiamondConfirmPopup` · `PrepAction.TICKET_UNREAD / DIAMOND_GUARD` · `PrepInfo.diamondWarn`
+- `OverlayService` (FA): `measurePinRatios` · `FaBadge.ownPin/pinLemon/pinDark` · `faDiamondWarn` · `faOnPrepWait` `PORTAL_PANEL` 즉시 닫기 · `AutoMoveAccessibilityService.pressBack`
+- 단위 테스트 44개 추가 (`GuildRaidBotEngineTest` 18 · `PartTimeBotEngineTest` 13 · `CrumbsBotEngineTest` 13)
+
 ---
 
 ## 4. 잘 안 될 때
@@ -595,6 +638,7 @@
   - 탭 좌표(W 기준, 아래 기준 y = H − k·W): 도전하기! (0.496W, 0.267W) · 결과 X (0.496W, 0.0712W = `SW_CLOSE` 와 같은 자리; 태블릿은 `TabletGeometry.closeX` 0.496W·0.065W)
   - 실측(종료 구간 4fps 320×687 `e_03`~`e_06` · 로비 420×902 `f_01`/`e_10`): 도전하기! 주황 버튼 중심 (0.4964W, 아래 0.2667W), 크기 0.302×0.105W / 결과 X 버튼 x 137..180px(0.428..0.566W) · y 646..686, 노란 X 중심 아래 0.044~0.079W → 0.0712W 탭이 버튼 안 / OCR 박스는 기존 전체 판별(FA_PROBE 0.02~0.98W · 0.05W~아래 0.025W)이 제목·부제·버튼·BATTLE OVER! 를 모두 덮음
   - 카드 구성: `cardGuildRaid` — `switchGuildRaidAuto` + `tvGuildRaidStatus`(최근 상태 · 완료 횟수) + `btnGuildRaidStop` + 시작 위치 안내(입장 화면 / BATTLE OVER! 화면) · 오버레이 `토벌전: ON/OFF` + `최근 토벌전: ...`
+- v7.6 토벌점수·알바자격·오류복귀·다이아보호: `GuildRaidBotEngine.parseResultScore`(큰 콤마 정수 · OCR 0/1 보정) · `averageScore` / `formatStatsSummary` · `Prefs.KEY_GUILD_RAID_SCORE_*`(영구 누적 · `resetGuildRaidScoreStats` 는 `기록 초기화` 버튼만) · `PartTimeBotEngine.parseRequirementLines`(SELECT 전체 OCR 폴백 · 머리글 1줄일 때 0.637~0.665W 로 내려오는 `ptHeaderBox` 보정) · `ptErrorRecover`(하단 주황 ↩/시스템 뒤로가기 최대 2회 → 의뢰 지도 · `FA_CHAIN_FAIL_COOLDOWN_MS 30000`) · `CrumbsBotEngine.isOwnMiningPin`(핀 영역 노랑/흑색 비율) · `hasDiamondCostWarning` / `hasDiamondConfirmPopup` / `PrepAction.TICKET_UNREAD` / `PrepAction.DIAMOND_GUARD`(티켓 0/10 · 미판독 · 다이아 문구 → 절대 공격 안 함)
 - v7.5 일괄수거·PREP·정찰·알바 완전수정: `CrumbsBotEngine.parseScoutCount`(`/` 빠진 `O4`·`04`·`I4`·`14`~`44`, 단독 `O` → 0 · `(?<!\d)` 가드) · `parseAccumulatedHours`(`N시간 M분 누적`) · `parseTickets`(`50/50` 건너뜀) · `parsePrepPanel`/`PrepInfo`/`decidePrep`/`PrepAction` · `isMoneyBankPixel`/`isMoneyGoldPixel`/`moneyMinPixels` · `classifyScreen` 급지·여유 MAP · `PartTimeBotEngine` POSTER `한정판굿즈`·`의로L용` · `OverlayService` `faTapSlotAt`/`scanMoneySlot`/`MoneyPoint` (돈 아이콘 1회 탭) · `FA_HOURS_*`(x 0.60~0.97W · 아래 1.11~0.985W) · `FA_ENEMY_*`(0.83~0.76) · `FA_MY_*`(0.46~0.395) · `FA_TICKET_*`(0.325~0.235) · `FA_PREP_PANEL_*`(1.13~0.18) · `FA_SCOUT_*`(0~0.34W · 0.302~0.221) · `FA_CHAIN_DIAMOND_DX 0.085` · `FA_CHAIN_WAIT_MS 1800` · `MONEY_BAND_*`(0.35~0.25W) · `raw prep …` 진단 로그 — `verify.py` 18장(v7.5) 블록 + Kotlin 단위 테스트 25개 추가(`run_engine_tests.sh`)
 - 기기 화면 비율 프로필 (v7): `ScreenProfile.kt` (순수 Kotlin) — `ScreenProfile.resolve(선택, w, h)` (긴 변/짧은 변 < 1.85 → 태블릿) · `TabletGeometry` (갤탭 S7 FE 1280×2048 실측 상수 · 탭 · OCR 박스) — `verify.py` 13장(v7) 블록 + Kotlin 단위 테스트 `app/src/test/java/.../ScreenProfileTest.kt`(55개, `scratch/crumble-overlay/run_engine_tests.sh`)
   - `Prefs.KEY_DEVICE_PROFILE`(기본 `"auto"`, `"auto"|"phone"|"tablet_10_16"`), 메인 화면 **기기 화면 비율** 카드(Spinner `spDeviceProfile` + `tvDeviceProfileInfo`)

@@ -83,13 +83,19 @@
     <string name="btn_arena_stop">즉시 중지</string>
     <string name="arena_card_help">아레나 \'도전 상대\' 화면에서 켜 두면, 상대 전투력 글자가 빨강/주황이거나 OCR 투력이 나보다 높으면 오른쪽 초록 버튼(다음 상대 / 새로고침)으로 넘기고, 나보다 약하거나 같으면 \'도전하기\'로 공격해요. 새로고침으로 크리스탈 확인 팝업이 뜨면 \'확인\'을 누르고, WIN/LOSE 결과 화면에서는 \'다음 상대 도전\'을 눌러요. 도전 티켓이 0/6 이 되면 깨끗하게 멈춰요. 접근성 서비스와 화면 인식(2단계)이 켜져 있어야 해요.</string>
 
-    <!-- 길드 토벌전 자동 재도전 (v7.3) -->
-    <string name="guild_raid_card_title">길드 토벌전 자동 재도전 (v7.3 · 기본 꺼짐)</string>
+    <!-- 길드 토벌전 자동 재도전 (v7.3 · v7.6 점수 기록) -->
+    <string name="guild_raid_card_title">길드 토벌전 자동 재도전 (v7.6 · 기본 꺼짐)</string>
     <string name="guild_raid_switch">길드 토벌전 자동 재도전 켜기 (도전하기! → BATTLE OVER! → X → 다시 도전하기!)</string>
     <string name="guild_raid_status_default">최근 상태: 대기 중</string>
     <string name="guild_raid_count_label">완료 횟수</string>
+    <string name="guild_raid_score_count_label">누적 판 수</string>
+    <string name="guild_raid_score_avg_label">평균 점수</string>
+    <string name="guild_raid_score_last_label">최근 점수</string>
+    <string name="guild_raid_score_max_label">최고 점수</string>
     <string name="btn_guild_raid_stop">즉시 중지</string>
-    <string name="guild_raid_card_help">길드 토벌전 입장 화면(도전하기! 가 보이는 화면) 또는 BATTLE OVER! 결과 화면에서 스위치를 켜 두면, ① 도전하기! 탭 ② 전투 중에는 2.5초 간격으로 화면을 살펴 BATTLE OVER! 가 뜰 때까지 조용히 기다려요. ③ 결과 화면이 뜨면 약 1.1초 기다렸다가(X 버튼이 나타난 뒤) 아래 가운데 주황 X 를 누르고, ④ 길드 토벌전 화면으로 돌아온 걸 확인한 뒤 다시 도전하기! 를 눌러요. 이 과정을 스위치를 끌 때까지 반복하고, 완료할 때마다 완료 횟수가 1씩 올라가요. 시즌 종료나 도전 불가 화면이면 스스로 멈춰요. 접근성 서비스와 화면 인식(2단계)이 켜져 있어야 해요.</string>
+    <string name="btn_guild_raid_reset_stats">기록 초기화</string>
+    <string name="guild_raid_stats_reset_toast">토벌전 점수 기록을 초기화했어요.</string>
+    <string name="guild_raid_card_help">길드 토벌전 입장 화면(도전하기! 가 보이는 화면) 또는 BATTLE OVER! 결과 화면에서 스위치를 켜 두면, ① 도전하기! 탭 ② 전투 중에는 2.0초 간격으로 화면을 살펴 BATTLE OVER! 가 뜰 때까지 조용히 기다려요. ③ 결과 화면이 뜨면 최종 점수를 읽어 기록하고(누적 판 수·평균·최근·최고), 약 0.6초 뒤 아래 가운데 주황 X 를 누르고, ④ 길드 토벌전 화면으로 돌아온 걸 확인한 뒤 다시 도전하기! 를 눌러요. 점수 기록은 스위치를 꺼도 그대로 남고, \'기록 초기화\' 를 누를 때만 지워져요. 시즌 종료나 도전 불가 화면이면 스스로 멈춰요. 접근성 서비스와 화면 인식(2단계)이 켜져 있어야 해요.</string>
 
     <!-- 쿠키 레벨 백업 · 1~40위 세팅 · 크럼블 던전 자동 · 원래 레벨 복구 (v6) -->
     <string name="vd_card_title">크럼블 던전 1~40위 &amp; 레벨 복구 (v6 · 기본 꺼짐)</string>

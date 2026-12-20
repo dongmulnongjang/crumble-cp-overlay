@@ -55,6 +55,9 @@ data class OverlayModel(
     val arenaStatus: String = "",
     val guildRaid: Boolean = false,
     val guildRaidStatus: String = "",
+    val guildRaidScoreCount: Int = 0,
+    val guildRaidScoreSum: Long = 0L,
+    val guildRaidScoreLast: Long = 0L,
     val cookieDungeon: Boolean = false,
     val cookieStatus: String = ""
 )
@@ -121,6 +124,7 @@ class OverlayView(
     private val tvArenaStatus = TextView(context)
     private val btnGuildRaidToggle = TextView(context)
     private val tvGuildRaidStatus = TextView(context)
+    private val tvGuildRaidStats = TextView(context)
     private val btnCookieToggle = TextView(context)
     private val btnCookieStop = TextView(context)
     private val tvCookieStatus = TextView(context)
@@ -708,7 +712,20 @@ class OverlayView(
             )
         )
 
-        // 쿠키 1~40위 & 레벨 복구 / 던전 자동 (v6): [크럼블 던전: ON/OFF] [중지] + 최근 상태 한 줄
+        // v7.6: 토벌전 점수 기록 한 줄 — "N판 · 평균 X,XXX · 최근 Y,YYY" (점수 읽기 전: "N판 · 점수 대기 중")
+        tvGuildRaidStats.setTextColor(Color.parseColor("#FBBF24"))
+        tvGuildRaidStats.textSize = 11f
+        tvGuildRaidStats.setTypeface(Typeface.DEFAULT_BOLD)
+        tvGuildRaidStats.setPadding(0, dp(2), 0, 0)
+        tvGuildRaidStats.maxLines = 1
+        tvGuildRaidStats.ellipsize = android.text.TextUtils.TruncateAt.END
+        panel.addView(
+            tvGuildRaidStats,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
         val vdDivider = View(context)
         vdDivider.setBackgroundColor(Color.parseColor("#33FFFFFF"))
         panel.addView(
@@ -1119,6 +1136,15 @@ class OverlayView(
         tvGuildRaidStatus.setTextColor(
             when {
                 model.guildRaid -> Color.parseColor("#CBD5E1")
+                else -> Color.parseColor("#94A3B8")
+            }
+        )
+        tvGuildRaidStats.text = GuildRaidBotEngine.formatStatsSummary(
+            model.guildRaidScoreCount, model.guildRaidScoreSum, model.guildRaidScoreLast
+        )
+        tvGuildRaidStats.setTextColor(
+            when {
+                model.guildRaidScoreCount > 0 && model.guildRaidScoreLast > 0 -> Color.parseColor("#FBBF24")
                 else -> Color.parseColor("#94A3B8")
             }
         )

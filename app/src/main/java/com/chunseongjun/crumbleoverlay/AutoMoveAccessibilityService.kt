@@ -339,6 +339,20 @@ class AutoMoveAccessibilityService : AccessibilityService() {
             return svc.performClickByText(text)
         }
 
+        /**
+         * v7.6: 시스템 뒤로가기 (GLOBAL_ACTION_BACK) 한 번.
+         * 아르바이트 오류 복귀에서 하단 주황 ↩ 가 안 먹는 화면(의뢰중 등)일 때 의뢰 지도로 돌아가는 용도.
+         */
+        fun pressBack(): Boolean {
+            val svc = instance ?: return false
+            return try {
+                svc.performGlobalAction(GLOBAL_ACTION_BACK)
+            } catch (t: Throwable) {
+                Log.w(TAG, "pressBack failed", t)
+                false
+            }
+        }
+
         /** v6: 화면 위쪽 기준 (xW, yW) 픽셀 좌표 */
         fun cdTopPoint(xFrac: Float, yFrac: Float, w: Float, h: Float): Point =
             Point((xFrac * w).toInt(), (yFrac * w).toInt())

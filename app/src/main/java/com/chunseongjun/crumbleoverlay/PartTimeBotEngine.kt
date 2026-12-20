@@ -208,6 +208,46 @@ object PartTimeBotEngine {
     /** "자격 요건 1/2" → Header(satisfied=1, total=2) */
     data class Header(val satisfied: Int, val total: Int)
 
+    // ---------------------------------------------------------------------
+    // v7.6: SELECT 화면 전체 OCR 글자에서 자격 요건 문장 찾기 (머리글 박스 폴백)
+    //   실기기 로그(13:40:49): 전체 OCR 에는 "동행 쿠키 방어형 쿠키 포함 Lv.140 …" 이 정확히
+    //   찍혔는데, 작은 머리글 박스(ptHeaderBox)만 빈 글자로 나와 멈췄다.
+    //   → 줄마다 요건 낱말(역할·속성·희귀도)을 찾아 그 자리부터 18자까지 잘라 Requirement 로 해석한다.
+    //   ※ "쿠키"·"포함"·"이상"·"명" 중 하나가 꼭 있어야 요건 줄로 본다 (쿠키 타일 "Lv.140" ·
+    //      화면 제목 "동행 쿠키" · 버튼 글자는 걸러진다).
+    // ---------------------------------------------------------------------
+    private val REQ_KEY_RX = Regex(
+        "방어형|근거리형|원거리형|지원형|돌격형|사수형|방어|근거리|원거리|지원|돌격|사수|" +
+            "(?:어둠|[불물풀빛])\\s*속성|" +
+            "(?<![A-Z])(?:TSSR|SSR|SR|SP|R|U|C)(?![A-Z])(?:\\s*/\\s*(?:TSSR|SSR|SR|SP|R|U|C)(?![A-Z]))*"
+    )
+    private val REQ_LV_RX = Regex("[Ll]\\s*[Vv]")
+    private val REQ_TRAIL_WORDS = listOf("쿠키", "포함", "이상", "명")
+
+    fun parseRequirementLines(text: String): List<Requirement> {
+        if (text.isBlank()) return emptyList()
+        val out = ArrayList<Requirement>()
+        val seen = HashSet<String>()
+        for (raw in text.split('\n')) {
+            if (raw.isBlank()) continue
+            val line = raw.replace(WS, " ")
+            for (m in REQ_KEY_RX.findAll(line)) {
+                val start = m.range.first
+                var seg = line.substring(start, minOf(line.length, start + 18))
+                val lv = REQ_LV_RX.find(seg)
+                if (lv != null && lv.range.first > 0) seg = seg.substring(0, lv.range.first)
+                val flatSeg = flatten(seg)
+                if (flatSeg.isEmpty()) continue
+                if (!REQ_TRAIL_WORDS.any { flatSeg.contains(it) }) continue
+                val req = parseRequirement(seg) ?: continue
+                if (req.category == Category.UNKNOWN || req.values.isEmpty()) continue
+                val key = req.category.name + ":" + req.values.joinToString("/") + ":" + req.requiredCount
+                if (seen.add(key)) out.add(req)
+            }
+        }
+        return out
+    }
+
     fun parseHeader(text: String): Header? {
         // 머리글은 한 줄("자격 요건 0/3")이다. 요건 줄 카운터("0/1")가 같이 잡혀도 머리글을 먼저 찾는다.
         val headRx = Regex("자격요건[^0-9]{0,4}(\\d{1,2})/(\\d{1,2})(?:$|[^0-9/])")

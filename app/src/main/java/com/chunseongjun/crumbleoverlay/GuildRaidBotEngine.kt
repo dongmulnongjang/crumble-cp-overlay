@@ -53,6 +53,20 @@ object GuildRaidBotEngine {
     const val CLOSE_FROM_BOTTOM = 0.0712f
 
     // ---------------------------------------------------------------------
+    // v7.6: 결과 화면 최종 점수 크롭 (영상 프레임 e_03~e_06 320×687 실측)
+    //   "최종 점수" 라벨: y 279..291 px = 0.872..0.909W (위에서부터)
+    //   점수 큰 숫자 351,771,605,174,741: x 35..283 px = 0.109..0.884W
+    //                                     y 305..326 px = 0.953..1.019W
+    //   "길드 순위" 줄은 y 375.. = 1.17W 아래 → 크롭(0.93~1.05W)에 들어오지 않는다
+    //   → 라벨·길드 순위/점수·기여도(작은 숫자) 없이 최종 점수만 읽는다
+    // ---------------------------------------------------------------------
+    const val SCORE_X0 = 0.02
+    const val SCORE_X1 = 0.98
+    const val SCORE_Y0 = 0.93
+    const val SCORE_Y1 = 1.05
+    const val RESULT_SCORE_MIN = 1_000_000L
+
+    // ---------------------------------------------------------------------
     // 타이밍(ms) · 안전 한도
     // ---------------------------------------------------------------------
     const val TICK_MS = 5000L
@@ -168,6 +182,77 @@ object GuildRaidBotEngine {
         if (!flat.contains("시즌종료까지")) return null
         val m = Regex("(\\d+)일(\\d+)시간(\\d+)분").find(flat) ?: return null
         return m.groupValues[1] + "일 " + m.groupValues[2] + "시간 " + m.groupValues[3] + "분"
+    }
+
+    // ---------------------------------------------------------------------
+    // v7.6: 결과 화면 최종 점수 읽기 (길드 토벌전 한 판 점수 기록·평균용)
+    //   실기기 로그(13:43:13 · 13:44:20): ocr=… 길드 순위 352,475,57… / 370,950,82…
+    //   → 큰 콤마 포함 정수(콤마 2개 이상 = 7자리 이상)만 점수로 본다.
+    //     "길드 순위 3rd" · "Lv.140" · 날짜 · 퍼센트 · "4P 328T" 같은 작은 숫자는 걸러진다.
+    //   OCR 이 0 을 O/o/Q/D, 1 을 I/l/| 로 읽는 경우를 숫자로 보정한다.
+    // ---------------------------------------------------------------------
+    private val SCORE_GROUP_RX = Regex("(?<![A-Za-z0-9,])([0-9OoQDIl|]{1,3}(?:,[0-9OoQDIl|]{3}){2,})(?![A-Za-z0-9,])")
+    private val SCORE_PLAIN_RX = Regex("(?<![A-Za-z0-9,])([0-9OoQDIl|]{7,})(?![A-Za-z0-9,])")
+
+    /** 점수 글자 토큰(콤마·OCR 혼동 글자 포함) → Long. 실패하면 null */
+    private fun scoreTokenToLong(tok: String): Long? {
+        val sb = StringBuilder()
+        for (ch in tok) {
+            when (ch) {
+                ',' -> {}
+                'O', 'o', 'Q', 'D' -> sb.append('0')
+                'I', 'l', '|' -> sb.append('1')
+                else -> if (ch.isDigit()) sb.append(ch) else return null
+            }
+        }
+        return sb.toString().toLongOrNull()
+    }
+
+    /**
+     * RESULT 화면 OCR 글자(점수 크롭 또는 전체 텍스트) → 최종 점수(Long).
+     *  - 1) 콤마로 3자리씩 묶인 7자리 이상 정수(예: 352,475,570 · 351,771,605,174,741)
+     *  - 2) 콤마가 통째로 빠진 경우에만 콤마 없는 7자리 이상 정수
+     *  - 여러 개가 보이면 가장 큰 값(결과 화면에서 최종 점수가 가장 크다)
+     *  - 1,000,000 미만이거나 없으면 null
+     */
+    fun parseResultScore(text: String): Long? {
+        if (text.isBlank()) return null
+        // 줄바꿈은 숫자 경계로 남기고, 한 줄 안의 공백·탭만 지운다 (줄이 합쳐져 숫자가 붙는 것 방지)
+        val lines = ArrayList<String>()
+        for (raw in text.split('\n')) {
+            val line = raw.replace(Regex("[ \t]+"), "")
+            if (line.isNotEmpty()) lines.add(line)
+        }
+        val grouped = ArrayList<Long>()
+        for (line in lines) {
+            for (m in SCORE_GROUP_RX.findAll(line)) {
+                val v = scoreTokenToLong(m.groupValues[1]) ?: continue
+                if (v >= RESULT_SCORE_MIN) grouped.add(v)
+            }
+        }
+        if (grouped.isNotEmpty()) return grouped.maxOrNull()
+        val plain = ArrayList<Long>()
+        for (line in lines) {
+            for (m in SCORE_PLAIN_RX.findAll(line)) {
+                val v = scoreTokenToLong(m.groupValues[1]) ?: continue
+                if (v >= RESULT_SCORE_MIN) plain.add(v)
+            }
+        }
+        return plain.maxOrNull()
+    }
+
+    /** 점수 포맷: 352475570 → "352,475,570" */
+    fun formatScore(v: Long): String = String.format(Locale.US, "%,d", v)
+
+    /** 누적 합·판 수 → 평균 점수 (판 수 0 이면 0, 반올림) */
+    fun averageScore(sum: Long, count: Int): Long =
+        if (count <= 0) 0L else Math.round(sum.toDouble() / count.toDouble())
+
+    /** 오버레이 한 줄 요약: "3판 · 평균 361,713,195 · 최근 370,950,820" (점수 읽기 전: "N판 · 점수 대기 중") */
+    fun formatStatsSummary(count: Int, sum: Long, last: Long): String {
+        val n = count.coerceAtLeast(0)
+        if (n <= 0 || last <= 0L) return n.toString() + "판 · 점수 대기 중"
+        return n.toString() + "판 · 평균 " + formatScore(averageScore(sum, n)) + " · 최근 " + formatScore(last)
     }
 
     /**
