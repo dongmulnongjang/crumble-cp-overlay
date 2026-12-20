@@ -11,8 +11,8 @@ android {
         applicationId = "com.chunseongjun.crumbleoverlay"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "7.1"
+        versionCode = 8
+        versionName = "7.2"
     }
 
     buildTypes {

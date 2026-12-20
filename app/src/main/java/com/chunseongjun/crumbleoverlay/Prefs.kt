@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 /** 보스별 프리셋 규칙 한 개: 보스 이름에 keyword 가 들어 있으면 preset(1~7) 로 바꾼다. */
@@ -76,6 +78,10 @@ object Prefs {
 
     // ---- 기기 화면 비율 프로필 (v7 · 기본 auto) ----
     const val KEY_DEVICE_PROFILE = "device_profile" // "auto" | "phone" | "tablet_10_16"
+
+    // ---- 진단 로그 (v7.2 · 최근 동작·멈춤 이유를 앱 화면에서 보고 복사) ----
+    const val KEY_DIAG_LOG = "diag_log"                 // 최근 실행 로그 (줄바꿈 문자열, 최대 DIAG_LOG_MAX_LINES줄)
+    const val DIAG_LOG_MAX_LINES = 150
 
     const val DEFAULT_BOSS_MOVE_MS = 2000L
     const val MIN_BOSS_MOVE_MS = 500L
@@ -366,5 +372,46 @@ object Prefs {
 
     fun setDeviceProfile(p: SharedPreferences, value: String) {
         p.edit().putString(KEY_DEVICE_PROFILE, ScreenProfile.normalizeSelection(value)).apply()
+    }
+
+    // ---------------------------------------------------------------------
+    // 진단 로그 (v7.2)
+    //  - 풀자동·알바·아레나·크럼블 던전이 왜 멈췄는지 앱 메인 화면에서 바로 보고 복사한다.
+    //  - 개인 닉네임·계정값은 적지 않고, 화면 글자 조각과 판단 결과만 남긴다.
+    // ---------------------------------------------------------------------
+
+    private val diagLock = Any()
+
+    /** 진단 로그 한 줄 추가 (최대 DIAG_LOG_MAX_LINES줄, 오래된 줄부터 버림). */
+    fun appendDiagLog(p: SharedPreferences, tag: String, msg: String) {
+        try {
+            val time = SimpleDateFormat("HH:mm:ss", Locale.KOREA).format(Date())
+            val clean = msg.replace(Regex("\\s+"), " ").trim().take(240)
+            val line = time + " [" + tag + "] " + clean
+            synchronized(diagLock) {
+                val old = p.getString(KEY_DIAG_LOG, "") ?: ""
+                val lines = ArrayList<String>()
+                if (old.isNotEmpty()) {
+                    for (s in old.split("\n")) if (s.isNotEmpty()) lines.add(s)
+                }
+                lines.add(line)
+                while (lines.size > DIAG_LOG_MAX_LINES) lines.removeAt(0)
+                p.edit().putString(KEY_DIAG_LOG, lines.joinToString("\n")).apply()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 저장된 진단 로그 전체 (최근 줄이 끝). */
+    fun diagLog(p: SharedPreferences): String = p.getString(KEY_DIAG_LOG, "") ?: ""
+
+    /** 진단 로그 비우기. */
+    fun clearDiagLog(p: SharedPreferences) {
+        try {
+            synchronized(diagLock) {
+                p.edit().putString(KEY_DIAG_LOG, "").apply()
+            }
+        } catch (_: Throwable) {
+        }
     }
 }

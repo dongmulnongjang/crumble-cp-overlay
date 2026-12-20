@@ -201,6 +201,35 @@ fun main() {
     t("describeCard: 분당 보상 없음", E.describeCard(CrumbsBotEngine.CardInfo(3, 16, 50, null)) == "R Lv.16 50%")
     t("formatHours: 1.0 → '1시간', 0.5 → '0.5시간'", E.formatHours(1.0) == "1시간" && E.formatHours(0.5) == "0.5시간")
 
+
+    // ---- 11. v7.2 배지 후보 판정 (실기기 실측) ----
+    // 1000325737: 공격 가능! 배지 54×21 (채움 0.46 · 글자 0.045) / 48×18 (채움 0.54 · 글자 0.049)
+    t("badge v7.2: 실기기 공격 가능! 54×21 fill 0.46 → 통과",
+        E.badgeAccepted(54, 21, 955, 0.46, 0.045))
+    t("badge v7.2: 실기기 공격 가능! 48×18 fill 0.54 → 통과",
+        E.badgeAccepted(48, 18, 955, 0.54, 0.049))
+    // 1000325850: 같은 배지가 셀 경계로 부풀면 48×24 fill 0.392 였다 → v7.1 기준 0.40 에서 탈락
+    t("badge v7.2: 셀 부풀림으로 채움 0.392 여도 기준 0.30 이면 통과",
+        E.badgeAccepted(48, 24, 955, 0.392, 0.035))
+    t("badge v7.2: 흰 글자 빽빽한 정찰 완료 45×21 fill 0.476 도 통과 (글자로 거름)",
+        E.badgeAccepted(45, 21, 955, 0.476, 0.038))
+    t("badge v7.2: 채움 0.29 → 탈락 (채움부족)", E.badgeRejectReason(48, 24, 955, 0.29, 0.05) == "채움부족")
+    t("badge v7.2: 빈 주황 막대 48×12 글자 0.0 → 탈락", E.badgeRejectReason(48, 12, 955, 0.66, 0.0) != "")
+    t("badge v7.2: 노란 알약 111×42 는 모양은 통과 (글자 OCR '정찰 완료'로 걸러짐)", E.badgeAccepted(111, 42, 955, 0.64, 0.15))
+    t("badge v7.2: 더 큰 노란 알약 150×45 → 폭큼 탈락", E.badgeRejectReason(150, 45, 955, 0.64, 0.15) == "폭큼")
+    t("badge v7.2: 상급 지역 배너 275×88 → 폭큼/높이큼 탈락", E.badgeRejectReason(275, 88, 955, 0.8, 0.05) != "")
+    t("badge v7.2: 비율 1.5 (45×30) → 비율작음", E.badgeRejectReason(45, 30, 955, 0.5, 0.05) == "비율작음")
+    t("badge v7.2: 높이 44 (0.046W 경계 초과) → 높이큼", E.badgeRejectReason(48, 44, 955, 0.5, 0.05) == "높이큼")
+    t("badge v7.2: 기준값 0.30 / 0.012", E.BADGE_MIN_FILL == 0.30 && E.BADGE_MIN_CREAM == 0.012)
+    t("describeBadgeScan: 주황픽셀·덩어리·통과·탈락 정리",
+        E.describeBadgeScan(1234, 7, 2, mapOf("채움부족" to 3, "높이큼" to 2)).contains("통과=2") &&
+            E.describeBadgeScan(1234, 7, 2, mapOf("채움부족" to 3, "높이큼" to 2)).contains("채움부족=3"))
+    t("sanitizeDiagSnippet: 줄바꿈 공백으로 · 24자 컷",
+        E.sanitizeDiagSnippet("부스러기 쟁탈전\n의뢰 지도\n정찰 완료!") == "부스러기 쟁탈전 의뢰 지도 정찰 완료!" &&
+            E.sanitizeDiagSnippet("가".repeat(30)).length == 25)
+    t("sanitizeDiagSnippet: 빈 글자 → (빈글자)", E.sanitizeDiagSnippet("  \n ") == "(빈글자)")
+
+
     println()
     println("CrumbsBotEngine tests: passed=$passed failed=$failed")
     if (failed > 0) System.exit(1)

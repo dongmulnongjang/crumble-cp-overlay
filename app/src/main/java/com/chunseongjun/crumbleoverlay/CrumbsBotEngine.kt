@@ -338,6 +338,56 @@ object CrumbsBotEngine {
         return flat.contains("공격") || flat.contains("가능")
     }
 
+    // ---------------------------------------------------------------------
+    // "공격 가능!" 배지 후보 검사 (v7.2)
+    //  - 실기기(S23 Ultra · 955×2048 스크린샷) 실측:
+    //      공격 가능 배지 52×20 ~ 59×24 px = 폭 0.055~0.062W · 높이 0.021~0.025W · 비율 2.4~2.8
+    //      주황 채움 비율 0.42~0.54 (박스 안에 흰 글자가 빽빽해 채움이 낮음) · 흰 글자 0.03~0.10
+    //      정찰 완료! 큰 노란 알약 111~175×42~45 px (폭 0.116~0.183W) 은 글자 OCR 로 걸러진다.
+    //  - v7.1 의 채움 기준 0.40 은 셀 격자(1/240W)에 맞춰 상자를 부풀리면 0.39 로 떨어져
+    //    진짜 배지가 탈락했다. v7.2 는 픽셀 경계로 상자를 다시 좁히고 기준을 0.30 으로 낮춘다.
+    // ---------------------------------------------------------------------
+    const val BADGE_MIN_W = 0.035
+    const val BADGE_MAX_W = 0.135
+    const val BADGE_MIN_H = 0.014
+    const val BADGE_MAX_H = 0.046
+    const val BADGE_MIN_ASPECT = 1.8
+    const val BADGE_MAX_ASPECT = 5.5
+    const val BADGE_MIN_FILL = 0.30
+    const val BADGE_MIN_CREAM = 0.012
+
+    /** 배지 후보 상자가 기준을 통과하면 빈 문자열, 아니면 탈락 사유 한 단어. */
+    fun badgeRejectReason(bw: Int, bh: Int, w: Int, fill: Double, cream: Double): String {
+        if (w <= 0 || bw <= 0 || bh <= 0) return "크기0"
+        if (bw < BADGE_MIN_W * w) return "폭작음"
+        if (bw > BADGE_MAX_W * w) return "폭큼"
+        if (bh < BADGE_MIN_H * w) return "높이작음"
+        if (bh > BADGE_MAX_H * w) return "높이큼"
+        val aspect = bw.toDouble() / bh.toDouble()
+        if (aspect < BADGE_MIN_ASPECT) return "비율작음"
+        if (aspect > BADGE_MAX_ASPECT) return "비율큼"
+        if (fill < BADGE_MIN_FILL) return "채움부족"
+        if (cream < BADGE_MIN_CREAM) return "글자부족"
+        return ""
+    }
+
+    fun badgeAccepted(bw: Int, bh: Int, w: Int, fill: Double, cream: Double): Boolean =
+        badgeRejectReason(bw, bh, w, fill, cream).isEmpty()
+
+    /** 진단 로그에 남길 OCR 글자 조각: 줄바꿈·연속 공백을 한 칸으로 만들고 max 자까지 자른다. */
+    fun sanitizeDiagSnippet(text: String, max: Int = 24): String {
+        val flat = text.replace(Regex("\\s+"), " ").trim()
+        if (flat.isEmpty()) return "(빈글자)"
+        return if (flat.length <= max) flat else flat.substring(0, max) + "…"
+    }
+
+    /** 배지 스캔 결과 한 줄 요약 (진단 로그용) */
+    fun describeBadgeScan(orangePx: Int, blobs: Int, passed: Int, rejected: Map<String, Int>): String {
+        val rej = rejected.entries.sortedByDescending { it.value }.joinToString(" ") { it.key + "=" + it.value }
+        return "배지 스캔: 주황픽셀=" + orangePx + " 덩어리=" + blobs + " 통과=" + passed +
+            (if (rej.isEmpty()) "" else " · 탈락 " + rej)
+    }
+
     /** 곰젤리 고용실 모달이 이미 최대인가? ("최대 고용 수 : 50/50" → true, "더 이상 고용할 수 없습니다" → true) */
     fun isHireMaxed(text: String): Boolean {
         val flat = flatten(text)

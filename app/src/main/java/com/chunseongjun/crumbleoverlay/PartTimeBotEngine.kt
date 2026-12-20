@@ -63,10 +63,23 @@ object PartTimeBotEngine {
     // 화면 분류
     // ---------------------------------------------------------------------
 
+    /**
+     * 골라보기 필터 팝업 글자인가? (v7.2)
+     *  - 같은 팝업이 쿠키 목록·동행 쿠키 화면 둘 다에서 열린다.
+     *  - "모두 선택" · "보고 싶은 항목만 골라 볼 수 있어요." · "정렬 방식" 중 하나면 필터.
+     *  - 제목 글씨를 OCR 이 놓치면 "희귀도" + ("시너지" 또는 "모두 선택") 조합으로도 알아본다.
+     */
+    fun isFilterPopup(text: String): Boolean {
+        val flat = flatten(text)
+        if (flat.contains("모두선택") || flat.contains("보고싶은항목만") || flat.contains("정렬방식")) return true
+        if (flat.contains("희귀도") && (flat.contains("시너지") || flat.contains("모두선택") || flat.contains("정렬"))) return true
+        return false
+    }
+
     fun classifyScreen(text: String): Screen {
         val flat = flatten(text)
         val up = flat.uppercase(Locale.ROOT)
-        if (flat.contains("모두선택") || flat.contains("보고싶은항목만") || flat.contains("정렬방식")) {
+        if (isFilterPopup(flat)) {
             return Screen.FILTER
         }
         if (flat.contains("아르바이트모집") || flat.contains("동행쿠키고르기")) return Screen.POSTER
@@ -80,6 +93,10 @@ object PartTimeBotEngine {
             return Screen.SELECT
         }
         if ((flat.contains("수퍼클리어") || flat.contains("슈퍼클리어")) && flat.contains("아르바이트시작")) {
+            return Screen.SELECT
+        }
+        // v7.2: "자격 요건" 글자마저 놓쳤을 때 — 아래 버튼 "아르바이트 시작" + "골라보기" 조합
+        if (flat.contains("골라보기") && flat.contains("아르바이트시작")) {
             return Screen.SELECT
         }
         if (flat.contains("의뢰중")) return Screen.PLAYING

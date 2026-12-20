@@ -484,6 +484,74 @@ object CookieRankEngine {
     }
 
     // ---------------------------------------------------------------------
+    // 이름 중복(같은 쿠키 다시 등장) 판단 (v7.2)
+    //  - v7.1 까지는 이미 본 이름이 한 번이라도 나오면 즉시 백업/복구를 끝냈다.
+    //    그래서 52번째 쿠키에서 OCR 이 한 번 흔들리거나 > 화살표 탭이 한 번 씹혀도
+    //    "51마리 백업 완료"로 끝나 버렸다.
+    //  - v7.2:
+    //      · 같은 이름이 "연속"으로 나오면 > 를 다시 눌러 보고, 3회 연속이면 마지막 쿠키로 본다.
+    //      · 다른 이름이 이미 본 이름으로 다시 나오면(한 바퀴 돈 경우) 2회까지 > 재시도 뒤 종료.
+    //  - 짧은 이름(정규화 후 2자 이하: 케인·폼니·잭스·갱글·주블)은 OCR 오독 가능성이 커서
+    //    로그에 따로 표시한다.
+    // ---------------------------------------------------------------------
+    const val DUP_STREAK_MAX = 3
+    const val DUP_OTHER_MAX = 2
+
+    enum class BackupDupAction { NEW, RETRY_NEXT, FINISH }
+
+    data class BackupDupDecision(
+        val action: BackupDupAction,
+        val reason: String,
+        val dupStreak: Int,
+        val dupOther: Int
+    )
+
+    /**
+     * 이름 하나를 방문한 뒤 어떻게 할지 정한다.
+     *  - visited == false → NEW (새 쿠키)
+     *  - visited && isConsecutive → 같은 이름 연속 횟수를 늘리고, 3회면 FINISH
+     *  - visited && !isConsecutive → 다른 중복 횟수를 늘리고, 2회면 FINISH
+     */
+    fun decideBackupVisit(visited: Boolean, isConsecutive: Boolean, dupStreak: Int, dupOther: Int): BackupDupDecision {
+        if (!visited) return BackupDupDecision(BackupDupAction.NEW, "새 쿠키", 0, 0)
+        if (isConsecutive) {
+            val s = dupStreak + 1
+            if (s >= DUP_STREAK_MAX) {
+                return BackupDupDecision(
+                    BackupDupAction.FINISH,
+                    "같은 이름 연속 " + s + "회 → 마지막 쿠키로 판단",
+                    s,
+                    dupOther
+                )
+            }
+            return BackupDupDecision(
+                BackupDupAction.RETRY_NEXT,
+                "> 다시 시도 (같은 이름 연속 " + s + "/" + DUP_STREAK_MAX + ")",
+                s,
+                dupOther
+            )
+        }
+        val o = dupOther + 1
+        if (o >= DUP_OTHER_MAX) {
+            return BackupDupDecision(
+                BackupDupAction.FINISH,
+                "이미 본 다른 이름 " + o + "회 → 목록 한 바퀴 돈 것으로 판단",
+                dupStreak,
+                o
+            )
+        }
+        return BackupDupDecision(
+            BackupDupAction.RETRY_NEXT,
+            "> 다시 시도 (다른 중복 " + o + "/" + DUP_OTHER_MAX + ")",
+            dupStreak,
+            o
+        )
+    }
+
+    /** 정규화한 이름이 짧아 OCR 오독·충돌 위험이 큰가? (2자 이하) */
+    fun isShortNorm(norm: String): Boolean = norm.isNotEmpty() && norm.length <= 2
+
+    // ---------------------------------------------------------------------
     // 크럼블 던전 · 레벨 초기화 팝업
     // ---------------------------------------------------------------------
 

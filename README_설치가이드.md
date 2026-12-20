@@ -333,7 +333,7 @@
 > ※ 태블릿은 위 4개 화면만 실측했어요. 나머지 화면은 폰 비율 그대로라 어긋날 수 있어요 — 그럴 땐 카드를 `폰`으로 잠깐 바꿔 보거나, 스크린샷을 보내 주세요.
 
 ### LD플레이어(PC)에서 쓰기 — `LD플레이어_동물농장_편해져라_얍_세팅.zip`
-1. zip을 풀면 `README_쉬운설치.txt` · `install_to_ldplayer.bat` · `동물농장-편해져라-얍-v7.1-debug.apk` 가 들어 있어요.
+1. zip을 풀면 `README_쉬운설치.txt` · `install_to_ldplayer.bat` · `동물농장-편해져라-얍-v7.2-debug.apk` 가 들어 있어요.
 2. **LD플레이어 해상도**를 `1080×2316`(폰 9:19.3 비율)으로 맞춰요. (LD플레이어 오른쪽 위 ⚙ 설정 → 게임 설정 → 해상도 → 사용자 정의 → 폭 1080 · 높이 2316 → 저장 후 재시작)
 3. LD플레이어를 켠 상태에서 **`install_to_ldplayer.bat` 더블클릭** — PC에서 LD플레이어가 깔린 곳(`ldconsole.exe`/`adb.exe`)을 찾아 앱을 설치해요. 안 되면 APK 파일을 LD플레이어 창에 끌어다 놓아도 돼요.
 4. 앱을 열고 1단계 권한 → 2단계 화면 인식 → 접근성 서비스 ON — 폰과 똑같아요.
@@ -373,6 +373,43 @@
 - `CrumbsBotEngine.classifyScreen` · `PartTimeBotEngine.classifyScreen`: 의뢰 지도 판별 규칙에 지도 HUD 글자 조건을 추가했어요. 단위 테스트 11개 + 7개 추가.
 - `OverlayView`: 봇 토글을 켜면 `collapse()` 로 패널을 접어요. `OverlayService` 는 펼친 상태에서 캡처할 때만 `setOverlayCaptureHidden()` 으로 잠깐 숨겨요.
 - `CookieRankEngine.parseLevel`: `Lv.` · `Lv` · `Level` · `레벨` 표기를 모두 읽고, `pickCookieName()` 으로 상세 패널 전체 OCR 에서 쿠키 이름을 고르는 폴백을 추가했어요.
+
+---
+
+## 3-10. v7.2 — 진단 로그 추가 & 풀자동·알바·쿠키 백업 멈춤 수정
+
+실기기(S23 Ultra)에서 밤새 켜 둔 결과를 바탕으로 고쳤어요. **이제 왜 멈췄는지 앱 화면에서 바로 볼 수 있어요.**
+
+- **진단 로그 카드가 앱 맨 아래에 생겼어요**
+  - `진단 로그 (최근 동작·멈춤 이유)` 카드에 최근 150줄이 쌓여요. 스크롤해서 보고, **[로그 복사]** 를 누르면 클립보드에 복사돼요. **[지우기]** 로 비울 수 있어요.
+  - 풀자동·알바·아레나·크럼블 던전의 상태가 바뀔 때마다, 그리고 화면 판별·배지 스캔·자격 요건·골라보기 필터·백업 OCR 같은 핵심 단계마다 짧게 남아요.
+  - 오버레이에서 **OFF** 를 눌러 멈추면 예전에는 이유가 덮여 사라졌는데, 이제 상태 줄에 **`중지 (오버레이에서 끔) · 직전: <직전 이유>`** 가 남고 진단 로그에도 그대로 보존돼요.
+- **풀자동이 수거만 하고 공격을 안 해요**
+  - 원인: "공격 가능!" 배지는 주황 바탕에 흰 글씨가 빽빽해 **주황 채움 비율이 0.39~0.48** 인데, v7.1 은 격자에 맞춘 상자 기준 `0.40` 이상만 통과시켜 **진짜 배지가 탈락**했어요. (아침 지도 스크린샷 `1000325850` 에서 같은 배지가 셀 경계로 48×24 로 부풀어 채움 `0.392` 로 떨어진 것 확인)
+  - 수정: 상자를 격자 경계가 아니라 **실제 주황 픽셀 경계**로 다시 좁히고, 채움 기준을 **0.30** 으로 낮췄어요. 스캔 시작도 위 `0.58W → 0.45W` 로 올려 맨 위 포탈 배지가 잘리지 않게 했어요.
+  - 후보가 0개일 때는 **주황 픽셀 수 · 덩어리 수 · 통과 수 · 탈락 사유(폭/높이/비율/채움/글자)** 를 진단 로그에 남겨요. 후보별 OCR 글자(`공격 가능!` / `정찰 완료!`)와 선택/스킵도 남아요.
+  - `정찰 완료!` 처럼 이미 정찰해 공격할 수 없는 포탈만 있으면 `공격 가능한 포탈 없음 · 대기` 로 끝나요. 그 전에 **지도 util 판단(새로고침 가능/정찰 N/4)** 도 로그에 남아요.
+  - 새로고침 확인 중에 봉인/포탈 패널이 열려 있으면 아래 확인 버튼 대신 X 로 닫고 지도로 돌아와요.
+  - 다른 동작(수거·알바·아레나·던전)이 실행 중이어서 풀자동이 시작되지 못해도 상태 줄에 **`다른 동작 실행 중 · 잠시 후 다시`** 로 표시해요.
+- **알바가 `선택 0/3` 에서 멈춰요**
+  - 동행 쿠키 화면의 OCR 박스(`자격 요건` 머리글 · 수퍼 클리어 확률 · 요건 줄 · 카운터 · ✓)와 아래 버튼(`골라보기` · 주황 X · `아르바이트 시작`), 그리드 타일 좌표를 실기기 스크린샷 `1000325867` 픽셀로 다시 대조 확인했어요.
+  - `자격 요건` 글자마저 놓쳤을 때를 대비해 **`골라보기` + `아르바이트 시작`** 조합만으로도 동행 쿠키 화면을 알아봐요.
+  - 골라보기 필터 팝업은 **`희귀도` + (`시너지` 또는 `모두 선택` 또는 `정렬`)** 조합으로도 알아본 뒤 모두 선택 → 끌 버튼 탭 → 닫기까지 진단 로그에 남겨요.
+  - 다른 동작 실행 중이어서 알바가 시작되지 못한 경우도 상태 줄에 `다른 동작 실행 중 · 잠시 후 다시` 로 표시해요.
+  - 전체 화면 판별은 펼친 오버레이를 캡처 동안만 잠깐 숨겨요 (풀자동과 동일).
+- **크럼블 던전 백업이 51마리에서 멈춰요**
+  - 원인: 이미 본 이름이 **한 번** 나오면 즉시 종료했어요. 52번째 쿠키에서 OCR 이 한 번 흔들리거나 `>` 화살표 탭이 한 번 씹혀도 "51마리 완료"로 끝났어요.
+  - 수정: 같은 이름이 **연속 3회** 나올 때까지(마지막 쿠키), 이미 본 다른 이름이 **2회** 나올 때까지(목록 한 바퀴) `>` 를 다시 눌러 넘어가 봐요. OCR 재시도도 `2 → 4회` 로 늘리고, 실패하면 읽은 그대로의 `이름 / 레벨 / 공격력` 과 몇 번째 쿠키인지 로그에 남겨요.
+  - `케인`·`폼니`·`잭스`·`갱글`·`주블` 같은 짧은 이름은 오독·충돌 위험이 있어 로그에 따로 표시해요.
+  - `크럼블 던전: ON` 은 기존 백업을 유지한 채 던전 모드로 가요. 던전 화면이 아니면 `③ 크럼블 던전 화면 아님 · 던전 입장 화면에서 켜 주세요` 로 안내하고 OCR 조각을 로그에 남겨요.
+
+### 어떻게 동작하나요?
+- `Prefs.appendDiagLog / diagLog / clearDiagLog` (`KEY_DIAG_LOG`, 최대 150줄 링 버퍼) · 앱 메인 화면 맨 아래 `진단 로그` 카드(`tvDiagLog` · `svDiagLog` · `btnDiagCopy` · `btnDiagClear`).
+- `CrumbsBotEngine.badgeRejectReason / badgeAccepted / describeBadgeScan / sanitizeDiagSnippet`: 배지 후보 기준(폭 0.035~0.135W · 높이 0.014~0.046W · 비율 1.8~5.5 · 채움 0.30 · 글자 0.012)을 한 곳에서 판정하고 진단 문구를 정리해요.
+- `CookieRankEngine.decideBackupVisit / isShortNorm`: 같은 이름 연속 3회 / 다른 중복 2회 규칙.
+- `PartTimeBotEngine.isFilterPopup`: 골라보기 필터 팝업 판별 보강.
+- `OverlayService.scanBadgeCandidates`: 셀 1/320W · 2px 간격 스캔 · 실제 주황 픽셀 경계로 상자 좁힘 · 탈락 사유 집계.
+- 단위 테스트 추가: CrumbsBotEngine 15개 · PartTimeBotEngine 10개 · CookieRankEngine 8개 (`scratch/crumble-overlay/run_engine_tests.sh`).
 
 ---
 
@@ -462,6 +499,7 @@
   - OCR 박스(위에서부터 W): 이름 x 0.14~0.88W, y 1.14~1.32W / Level x 0.60~0.88W, y 1.515~1.605W / 공격력 x 0.16~0.36W, y 1.625~1.705W / 아래에서부터: 초기화 팝업 x 0.06~0.94W, k 0.58~0.15W · 스테퍼 숫자 x 0.50~0.68W, k 0.55~0.425W · 도전하기 버튼 x 0.28~0.72W, k 0.43~0.27W
   - 확인용 그림: `v6_tap_preview.jpg` (쿠키 상세 · 레벨 초기화 팝업 · 스테퍼 · 키보드 확인 · 크럼블 던전 메뉴/입장/BATTLE OVER! — 생성 스크립트 `scratch/crumble-overlay/make_v6_preview.py`, Noto Sans CJK KR TTF)
 - v7.1 실기기(S23 Ultra) 수정: `BossBanner.kt` (BOSS 인트로 배너 색·기하) + `BossIntroTest.kt`(28개, `scratch/crumble-overlay/run_engine_tests.sh`) / `FA_PROBE_Y0` 0.19→0.05 · `CRUMBS_GUARD_Y0` 0.135→0.05 · `CRUMBS_GUARD_Y1` 0.265→0.30 · v3 아래쪽 폴백 박스(아래 0.62~0.01W, 키워드 내점령·정찰현황·랜드마크·사무실·교환소·갱신가능) · v3 포탈 상세 패널 박스(x 0.02~0.98W, 아래 0.98~0.37W, 키워드 남은보상량·보상받기·점령포기·시간당획득수량 → 확인됐을 때만 crumbsClosePoint 로 닫기) · `OVERLAY_SETTLE_MS` 400ms · `OverlayView.collapse()/isExpanded()` + 봇 토글 시 자동 접기 · `captureRegionNow(..., hideExpandedOverlay)` 로 펼친 오버레이만 캡처 동안 숨김 · 쿠키 상세 박스 확대(이름 0.08~0.92W·1.00~1.42W / Level 0.45~0.96W·1.38~1.75W / 공격력 0.08~0.48W·1.48~1.85W) + 전체 패널 폴백(0.04~0.96W·0.95~1.90W) · `ArenaBotEngine.parseTicketsPair/formatTickets`(분모 1~9, 상태 줄 `티켓 85/6`) · `PartTimeBotEngine.classifyScreen` SELECT 폴백 · `CrumbsBotEngine.classifyScreen` 의뢰 지도 HUD 폴백 · `CookieRankEngine.parseLevel`(Lv./Lv/Level/레벨) + `pickCookieName()` · 보스 이동은 BOSS 인트로 배너 1프레임 즉시(글자 박스 x 0.18~0.82W·y 0.42~0.53H, 띠 밴드 y 0.38~0.60H·최소 두께 0.02W·글자 ≥0.05·띠 ≥0.40), 쿨다운 15초, 인트로 이름 알약 박스 x 0.33~0.62W·y 1.07~1.20W
+- v7.2 진단 로그·멈춤 수정: `Prefs.KEY_DIAG_LOG`(최대 150줄 · `appendDiagLog/diagLog/clearDiagLog`) · 상태 함수마다 `diag(...)` · `stop*` 는 `stoppedWithPrev` 로 `중지 (이유) · 직전: <직전 메시지>` 보존 · `FA_BADGE_Y0` 0.58→0.45 · `FA_BADGE_MIN_FILL` 0.40→0.30 · `scanBadgeCandidates` 셀 `w/320` · 2px 스캔 · 실제 주황 픽셀 bbox 재계산 · `FA_BADGE_MAX_CANDIDATES` 14 · `CrumbsBotEngine.badgeRejectReason/describeBadgeScan/sanitizeDiagSnippet` · `VD_OCR_RETRIES` 2→4 · `CookieRankEngine.decideBackupVisit`(연속 3회 · 다른 중복 2회) · `isShortNorm` · `PartTimeBotEngine.isFilterPopup` · `ptProbeRegion(..., hideExpandedOverlay)` · `tryBeginSequence` 실패 시 자동 바퀴도 `다른 동작 실행 중 · 잠시 후 다시` 상태 표시 · `MainActivity` 진단 로그 카드(`tvDiagLog`/`svDiagLog`/`btnDiagCopy`/`btnDiagClear`, `onDiagCopyClicked`/`onDiagClearClicked`)
 - 기기 화면 비율 프로필 (v7): `ScreenProfile.kt` (순수 Kotlin) — `ScreenProfile.resolve(선택, w, h)` (긴 변/짧은 변 < 1.85 → 태블릿) · `TabletGeometry` (갤탭 S7 FE 1280×2048 실측 상수 · 탭 · OCR 박스) — `verify.py` 13장(v7) 블록 + Kotlin 단위 테스트 `app/src/test/java/.../ScreenProfileTest.kt`(55개, `scratch/crumble-overlay/run_engine_tests.sh`)
   - `Prefs.KEY_DEVICE_PROFILE`(기본 `"auto"`, `"auto"|"phone"|"tablet_10_16"`), 메인 화면 **기기 화면 비율** 카드(Spinner `spDeviceProfile` + `tvDeviceProfileInfo`)
   - `AutoMoveAccessibilityService.setActiveProfile(...)` 로 프로필을 넘기면 좌표 함수들이 폰(v1~v6 그대로)/태블릿(실측) 분기. `OverlayService` 는 화면 크기 확정 · 설정 변경 때마다 프로필을 다시 맞춤

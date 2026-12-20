@@ -249,6 +249,26 @@ fun main() {
     t("isResetPopupText: 레벨업 화면 글자 → false", !E.isResetPopupText("레벨업\n12G 520M/500\nMAX"))
     t("isResetPopupText: 빈 글자 → false", !E.isResetPopupText(""))
 
+
+    // ---- 8. v7.2 백업 이름 중복 판단 ----
+    val d0 = E.decideBackupVisit(false, false, 0, 0)
+    t("decide v7.2: 새 이름 → NEW", d0.action == CookieRankEngine.BackupDupAction.NEW && d0.dupStreak == 0)
+    val d1 = E.decideBackupVisit(true, true, 0, 0)
+    t("decide v7.2: 같은 이름 첫 중복 → RETRY_NEXT (streak 1)", d1.action == CookieRankEngine.BackupDupAction.RETRY_NEXT && d1.dupStreak == 1)
+    val d2 = E.decideBackupVisit(true, true, 1, 0)
+    t("decide v7.2: 같은 이름 2번째 중복 → RETRY_NEXT (streak 2)", d2.action == CookieRankEngine.BackupDupAction.RETRY_NEXT && d2.dupStreak == 2)
+    val d3 = E.decideBackupVisit(true, true, 2, 0)
+    t("decide v7.2: 같은 이름 연속 3회 → FINISH (마지막 쿠키)", d3.action == CookieRankEngine.BackupDupAction.FINISH && d3.reason.contains("연속 3회"))
+    val o1 = E.decideBackupVisit(true, false, 0, 0)
+    t("decide v7.2: 다른 이름 첫 중복 → RETRY_NEXT (other 1)", o1.action == CookieRankEngine.BackupDupAction.RETRY_NEXT && o1.dupOther == 1)
+    val o2 = E.decideBackupVisit(true, false, 0, 1)
+    t("decide v7.2: 다른 이름 2번째 중복 → FINISH (한 바퀴)", o2.action == CookieRankEngine.BackupDupAction.FINISH && o2.reason.contains("한 바퀴"))
+    t("decide v7.2: 51마리 이후 52번째 OCR 한 번 흔들림 → 계속 진행",
+        E.decideBackupVisit(true, true, 0, 0).action == CookieRankEngine.BackupDupAction.RETRY_NEXT)
+    t("isShortNorm: '케인'/'잭스' → true, '바삭튼튼소아과의사우유' → false",
+        E.isShortNorm("케인") && E.isShortNorm("잭스") && !E.isShortNorm("바삭튼튼소아과의사우유"))
+
+
     println()
     println("CookieRankEngine tests: passed=$passed failed=$failed")
     if (failed > 0) {

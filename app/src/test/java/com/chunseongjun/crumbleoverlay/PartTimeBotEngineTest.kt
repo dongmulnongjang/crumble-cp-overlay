@@ -209,6 +209,31 @@ fun main() {
     t("fillCount: picked 2 → 1, 3 → 0, 0 → 3",
         E.fillCount(2) == 1 && E.fillCount(3) == 0 && E.fillCount(0) == 3)
 
+
+    // ---- 8. v7.2 필터 팝업 인식 · 동행 쿠키 화면 폴백 ----
+    val filterText = "보고 싶은 항목만 골라 볼 수 있어요.\n희귀도\nTSSR SP SSR SR\nR U C\n속성\n역할\n시너지\n모두 선택\n정렬 방식\n희귀도 순\n전투력 순\n레벨 순"
+    t("classify v7.2: 골라보기 필터 팝업 (모두 선택·정렬 방식) → FILTER", E.classifyScreen(filterText) == PartTimeBotEngine.Screen.FILTER)
+    t("classify v7.2: 제목 글자 없이 희귀도+시너지 만으로 → FILTER", E.classifyScreen("희귀도\n속성\n역할\n시너지\nTSSR\nSSR") == PartTimeBotEngine.Screen.FILTER)
+    t("classify v7.2: 희귀도 단독은 FILTER 아님", E.classifyScreen("희귀도\nSSR 쿠키") != PartTimeBotEngine.Screen.FILTER)
+    t("classify v7.2: '자격 요건' 없이 골라보기+아르바이트시작 → SELECT",
+        E.classifyScreen("동행 쿠키\n수퍼 클리어 확률 x0 5.00%\n방어형 쿠키 2명 포함\nSSR/TSSR 쿠키 포함\n골라보기\n돌아가기\n아르바이트 시작") == PartTimeBotEngine.Screen.SELECT)
+    t("isFilterPopup: 1000325768 실기기 필터 글자 → true", E.isFilterPopup(filterText))
+    // 1000325867 실기기 요건 글자
+    val r1 = E.parseRequirement("방어형 쿠키 2명 포함")
+    val r2 = E.parseRequirement("SSR/TSSR 쿠키 포함")
+    t("parse v7.2: '방어형 쿠키 2명 포함' → ROLE DEFENSE 2명",
+        r1 != null && r1.category == PartTimeBotEngine.Category.ROLE && r1.values == listOf("DEFENSE") && r1.requiredCount == 2)
+    t("parse v7.2: 'SSR/TSSR 쿠키 포함' → RARITY SSR·TSSR 1명",
+        r2 != null && r2.category == PartTimeBotEngine.Category.RARITY && r2.values.containsAll(listOf("SSR", "TSSR")) && r2.requiredCount == 1)
+    t("filterDeselectIds v7.2: 방어(ROLE) → MELEE·RANGED·SUPPORT",
+        E.filterDeselectIds(r1!!) == listOf("MELEE", "RANGED", "SUPPORT"))
+    t("filterDeselectIds v7.2: SSR/TSSR → SP·SR·R·U·C",
+        E.filterDeselectIds(r2!!) == listOf("SP", "SR", "R", "U", "C"))
+    val p72 = E.planSelect(listOf(r1, r2), listOf(false, false), listOf(PartTimeBotEngine.ReqCounter(0, 2), PartTimeBotEngine.ReqCounter(0, 1)), 0)
+    t("planSelect v7.2: 1000325867 두 요건 → row 0 방어 2명",
+        p72.kind == PartTimeBotEngine.PlanKind.PICK_FOR_ROW && p72.rowIndex == 0 && p72.need == 2 && p72.requirement?.category == PartTimeBotEngine.Category.ROLE)
+
+
     println()
     println("PartTimeBotEngine tests: passed=$passed failed=$failed")
     if (failed > 0) {

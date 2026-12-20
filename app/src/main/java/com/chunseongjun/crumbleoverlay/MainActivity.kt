@@ -2,6 +2,8 @@ package com.chunseongjun.crumbleoverlay
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -23,6 +25,7 @@ import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
@@ -111,6 +114,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var spDeviceProfile: Spinner
     private lateinit var tvDeviceProfileInfo: TextView
     private var updatingDeviceUi = false
+
+    // 진단 로그 카드 (v7.2)
+    private lateinit var tvDiagLog: TextView
+    private lateinit var svDiagLog: ScrollView
+    private lateinit var btnDiagCopy: Button
+    private lateinit var btnDiagClear: Button
+    private var lastDiagText: String = ""
 
     private val captureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -336,6 +346,14 @@ class MainActivity : AppCompatActivity() {
         // 기기 화면 비율 프로필 카드 (v7)
         spDeviceProfile = findViewById(R.id.spDeviceProfile)
         tvDeviceProfileInfo = findViewById(R.id.tvDeviceProfileInfo)
+
+        // 진단 로그 카드 (v7.2)
+        tvDiagLog = findViewById(R.id.tvDiagLog)
+        svDiagLog = findViewById(R.id.svDiagLog)
+        btnDiagCopy = findViewById(R.id.btnDiagCopy)
+        btnDiagClear = findViewById(R.id.btnDiagClear)
+        btnDiagCopy.setOnClickListener { onDiagCopyClicked() }
+        btnDiagClear.setOnClickListener { onDiagClearClicked() }
 
         findViewById<Button>(R.id.btnPermission).setOnClickListener { openOverlaySettings() }
         findViewById<Button>(R.id.btnStart).setOnClickListener { onStartClicked() }
@@ -1214,6 +1232,38 @@ class MainActivity : AppCompatActivity() {
         tvDeviceProfileInfo.text = ScreenProfile.describe(
             Prefs.deviceProfile(prefs), screen.x.toFloat(), screen.y.toFloat()
         )
+
+        // ---- 진단 로그 (v7.2) ----
+        val diagText = Prefs.diagLog(prefs).ifEmpty { "(아직 기록 없음)" }
+        if (diagText != lastDiagText) {
+            lastDiagText = diagText
+            tvDiagLog.text = diagText
+            svDiagLog.post { svDiagLog.fullScroll(View.FOCUS_DOWN) }
+        }
+    }
+
+    /** v7.2: 진단 로그를 클립보드로 복사 (대화창에 붙여넣기로 보내기용) */
+    private fun onDiagCopyClicked() {
+        val log = Prefs.diagLog(prefs)
+        if (log.isBlank()) {
+            Toast.makeText(this, "복사할 진단 로그가 아직 없어요.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("진단 로그", log))
+            Toast.makeText(this, "진단 로그 " + log.lines().size + "줄을 복사했어요. 붙여넣기로 보내 주세요.", Toast.LENGTH_LONG).show()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "복사에 실패했어요: " + t.message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** v7.2: 진단 로그 비우기 */
+    private fun onDiagClearClicked() {
+        Prefs.clearDiagLog(prefs)
+        lastDiagText = ""
+        updateUi()
+        Toast.makeText(this, "진단 로그를 지웠어요.", Toast.LENGTH_SHORT).show()
     }
 
     /** 지금 앱 창이 올라가 있는 화면 크기 (세로 모드면 세로×가로) */
