@@ -413,6 +413,29 @@
 
 ---
 
+## 3-11. v7.3 — 길드 토벌전 자동 재도전 (선택 기능 · 기본 꺼짐)
+
+길드 토벌전이 끝나면 아래 가운데 **X** 를 누르고 **다시 `도전하기!` 를 누르는 것**을 자동으로 반복해요.
+앱 카드(`길드 토벌전 자동 재도전`)와 오버레이에 **`토벌전: ON/OFF`** 스위치가 생겼어요.
+
+- **켜는 곳**: 길드 토벌전 **입장 화면**(`도전하기!` 가 보이는 화면) 또는 **`BATTLE OVER!` 결과 화면**에서 켜면 돼요. 전투 중에 켜도 결과가 뜰 때까지 기다렸다가 이어서 진행해요.
+- **동작 순서**:
+  1. 입장 화면에서 **`도전하기!`** 주황 버튼을 눌러요. (탭 위치: x 0.496W, 화면 아래에서 0.267W — 420×902 영상 프레임 `f_01` 실측 중심 (208, 790))
+  2. 전투 중에는 **2.5초 간격**으로 화면을 살펴보며 `BATTLE OVER!` 가 뜰 때까지 조용히 기다려요. (최대 100초 = 40회 × 2.5초)
+  3. `BATTLE OVER!` · `최종 점수` · `길드 순위` · `길드 점수` · `기여도` 가 읽히면 결과 화면으로 보고, 점수 카운트가 끝나 **X 버튼이 나타난 뒤**(약 **1.1초** 대기) 아래 가운데 주황 **X** 를 눌러요. (탭 위치: x 0.496W, 화면 아래에서 0.0712W — 기존 `SW_CLOSE`·크럼블 던전 결과 X 와 **같은 버튼·같은 좌표**, 320×687 결과 프레임 `e_03`~`e_06` 실측)
+  4. **길드 토벌전 화면으로 돌아온 것을 확인**(`길드 토벌전` + `도전하기!`)한 뒤 다시 **`도전하기!`** 를 눌러요. 이 과정을 **스위치를 끌 때까지** 반복해요.
+- **완료 횟수**: 한 판을 마칠 때마다(`BATTLE OVER!` 확인) `완료 N회` 가 1씩 올라가요. 스위치를 **다시 켤 때 0부터** 다시 세요. 앱 카드와 오버레이 상태 줄에 `완료 N회 · HH:mm ...` 로 보여요.
+- **멈추기**: 오버레이의 **`토벌전: ON/OFF`** 를 OFF 로 누르거나 앱 카드의 **즉시 중지** 를 누르면 바로 멈춰요. 이때 상태 줄에 **`중지 (오버레이에서 끔) · 직전: <하던 일>`** 처럼 이유가 남고, 앱 맨 아래 **진단 로그** 에도 `[토벌전]` 태그로 기록돼요.
+- **안전 가드**:
+  - `크럼블 던전` · `의뢰 지도` · `아레나` 화면에도 `도전하기` 글자가 있지만, **`길드 토벌전` · `길드 랭킹` · `개인 랭킹` 문구 조합**으로만 길드 토벌전 로비를 알아봐서 잘못 누르지 않아요.
+  - **시즌 종료 · 도전 횟수 소진** 같은 `도전할 수 없음` 안내가 보이면 스스로 멈춰요. (로비의 `시즌 종료까지 1일 0시간 32분 남음` 카운트다운은 정상이라 멈추지 않아요.)
+  - `도전하기!` 를 눌렀는데 전투가 시작되지 않으면 한 번 더 확인한 뒤(최대 2번 탭) 멈춰요.
+  - 길드 토벌전 화면이 아니면 탭하지 않고 `길드 토벌전 화면이 아니에요 · 입장/결과 화면에서 켜 주세요` 로 끝나요.
+  - 다른 봇(풀자동 · 알바 · 아레나 · 던전 · 프리셋 전환)이 실행 중이면 `다른 동작 실행 중 · 잠시 후 다시` 로 기다려요.
+- ※ 자동 터치 기능이라 게임 운영정책상 주의해서 사용하세요. 접근성 서비스와 화면 인식(2단계)이 켜져 있어야 해요.
+
+---
+
 ## 4. 잘 안 될 때
 
 | 증상 | 해결 |
@@ -439,6 +462,7 @@
 | 레벨 스테퍼 숫자가 안 바뀌어요 | 키보드 `확인` 이 안 눌렸으면 앱이 스테퍼 `+`/`−` 로 같은 숫자를 맞춰요. 그래도 안 되면 `레벨업 입력 실패 · 안전 중지` 가 떠요. **즉시 중지** 후 레벨업 버튼을 1.15초 이상 길게 눌러 스테퍼가 열리는지 확인해요. |
 | 크럼블 던전 자동이 멈췄어요 | ① 스위치가 켜져 있는지, ② 크럼블 던전 **입장 화면**(도전하기 + N/5)이나 **메뉴** 화면인지 확인해요. 최근 상태의 이유를 봐요: `열쇠 소진 (0/5) · 완료`, `전투 대기 시간 초과`, `던전 화면이 아니어서 대기 · 멈춤`. |
 | 갤탭에서 버튼이 안 눌려요 | **기기 화면 비율** 카드에서 `태블릿 (갤탭 S7 FE · 10:16)` 또는 `자동 감지` 인지 확인하세요. 태블릿 실측은 쿠키 상세·아레나·의뢰 지도·쿠키 목록까지라 나머지 화면은 폰 비율(추정)이에요. |
+| 길드 토벌전 자동 재도전이 멈췄어요 | ① **길드 토벌전 자동 재도전 켜기** 스위치, ② 접근성 서비스·화면 인식, ③ 게임이 **길드 토벌전 입장 화면**(도전하기! 가 보이는 화면) 또는 **BATTLE OVER! 결과 화면**인지 확인해요. 최근 상태와 진단 로그의 `[토벌전]` 줄을 보세요: `도전하기 버튼이 보이지 않아요 · 시즌 종료/도전 불가 확인`, `전투 결과 대기 시간 초과(100초) · 중지`, `길드 토벌전 화면이 아니에요`, `다른 동작 실행 중 · 잠시 후 다시`. |
 | LD플레이어에서 자동 설치가 안 돼요 | LD플레이어를 먼저 켜고 `install_to_ldplayer.bat` 을 다시 더블클릭하거나, APK 파일을 LD플레이어 창에 끌어다 놓으세요. 해상도는 `1080×2316` 을 권해요. |
 
 ---
@@ -500,6 +524,11 @@
   - 확인용 그림: `v6_tap_preview.jpg` (쿠키 상세 · 레벨 초기화 팝업 · 스테퍼 · 키보드 확인 · 크럼블 던전 메뉴/입장/BATTLE OVER! — 생성 스크립트 `scratch/crumble-overlay/make_v6_preview.py`, Noto Sans CJK KR TTF)
 - v7.1 실기기(S23 Ultra) 수정: `BossBanner.kt` (BOSS 인트로 배너 색·기하) + `BossIntroTest.kt`(28개, `scratch/crumble-overlay/run_engine_tests.sh`) / `FA_PROBE_Y0` 0.19→0.05 · `CRUMBS_GUARD_Y0` 0.135→0.05 · `CRUMBS_GUARD_Y1` 0.265→0.30 · v3 아래쪽 폴백 박스(아래 0.62~0.01W, 키워드 내점령·정찰현황·랜드마크·사무실·교환소·갱신가능) · v3 포탈 상세 패널 박스(x 0.02~0.98W, 아래 0.98~0.37W, 키워드 남은보상량·보상받기·점령포기·시간당획득수량 → 확인됐을 때만 crumbsClosePoint 로 닫기) · `OVERLAY_SETTLE_MS` 400ms · `OverlayView.collapse()/isExpanded()` + 봇 토글 시 자동 접기 · `captureRegionNow(..., hideExpandedOverlay)` 로 펼친 오버레이만 캡처 동안 숨김 · 쿠키 상세 박스 확대(이름 0.08~0.92W·1.00~1.42W / Level 0.45~0.96W·1.38~1.75W / 공격력 0.08~0.48W·1.48~1.85W) + 전체 패널 폴백(0.04~0.96W·0.95~1.90W) · `ArenaBotEngine.parseTicketsPair/formatTickets`(분모 1~9, 상태 줄 `티켓 85/6`) · `PartTimeBotEngine.classifyScreen` SELECT 폴백 · `CrumbsBotEngine.classifyScreen` 의뢰 지도 HUD 폴백 · `CookieRankEngine.parseLevel`(Lv./Lv/Level/레벨) + `pickCookieName()` · 보스 이동은 BOSS 인트로 배너 1프레임 즉시(글자 박스 x 0.18~0.82W·y 0.42~0.53H, 띠 밴드 y 0.38~0.60H·최소 두께 0.02W·글자 ≥0.05·띠 ≥0.40), 쿨다운 15초, 인트로 이름 알약 박스 x 0.33~0.62W·y 1.07~1.20W
 - v7.2 진단 로그·멈춤 수정: `Prefs.KEY_DIAG_LOG`(최대 150줄 · `appendDiagLog/diagLog/clearDiagLog`) · 상태 함수마다 `diag(...)` · `stop*` 는 `stoppedWithPrev` 로 `중지 (이유) · 직전: <직전 메시지>` 보존 · `FA_BADGE_Y0` 0.58→0.45 · `FA_BADGE_MIN_FILL` 0.40→0.30 · `scanBadgeCandidates` 셀 `w/320` · 2px 스캔 · 실제 주황 픽셀 bbox 재계산 · `FA_BADGE_MAX_CANDIDATES` 14 · `CrumbsBotEngine.badgeRejectReason/describeBadgeScan/sanitizeDiagSnippet` · `VD_OCR_RETRIES` 2→4 · `CookieRankEngine.decideBackupVisit`(연속 3회 · 다른 중복 2회) · `isShortNorm` · `PartTimeBotEngine.isFilterPopup` · `ptProbeRegion(..., hideExpandedOverlay)` · `tryBeginSequence` 실패 시 자동 바퀴도 `다른 동작 실행 중 · 잠시 후 다시` 상태 표시 · `MainActivity` 진단 로그 카드(`tvDiagLog`/`svDiagLog`/`btnDiagCopy`/`btnDiagClear`, `onDiagCopyClicked`/`onDiagClearClicked`)
+- 길드 토벌전 자동 재도전 (v7.3): `Prefs.KEY_GUILD_RAID_AUTO`(기본 false) · `KEY_GUILD_RAID_STATUS` · `KEY_GUILD_RAID_COUNT`(완료 횟수, 스위치를 켤 때 0) · `GuildRaidBotEngine.kt`(순수 Kotlin: 화면 분류 · 시즌/도전 불가 사유 · 시즌 남은 시간 · 로비 재확인/닫은 뒤 결정 · 상태 줄) — `verify.py` 16장(v7.3) 블록 + Kotlin 단위 테스트 `app/src/test/java/.../GuildRaidBotEngineTest.kt`(79개, `scratch/crumble-overlay/run_engine_tests.sh`)
+  - 상태 기계: `OverlayService` `GrState` (START → BATTLE_WAIT → RESULT_SETTLE → AFTER_CLOSE) · 5초 틱 · 바퀴 간격 15초 · 전투 폴링 2.5초×40(100초) · 결과 대기 1.1초 · X 뒤 복귀 확인 0.9초 · 닫기 재시도 2회 · 도전하기 재탭 최대 2회
+  - 탭 좌표(W 기준, 아래 기준 y = H − k·W): 도전하기! (0.496W, 0.267W) · 결과 X (0.496W, 0.0712W = `SW_CLOSE` 와 같은 자리; 태블릿은 `TabletGeometry.closeX` 0.496W·0.065W)
+  - 실측(종료 구간 4fps 320×687 `e_03`~`e_06` · 로비 420×902 `f_01`/`e_10`): 도전하기! 주황 버튼 중심 (0.4964W, 아래 0.2667W), 크기 0.302×0.105W / 결과 X 버튼 x 137..180px(0.428..0.566W) · y 646..686, 노란 X 중심 아래 0.044~0.079W → 0.0712W 탭이 버튼 안 / OCR 박스는 기존 전체 판별(FA_PROBE 0.02~0.98W · 0.05W~아래 0.025W)이 제목·부제·버튼·BATTLE OVER! 를 모두 덮음
+  - 카드 구성: `cardGuildRaid` — `switchGuildRaidAuto` + `tvGuildRaidStatus`(최근 상태 · 완료 횟수) + `btnGuildRaidStop` + 시작 위치 안내(입장 화면 / BATTLE OVER! 화면) · 오버레이 `토벌전: ON/OFF` + `최근 토벌전: ...`
 - 기기 화면 비율 프로필 (v7): `ScreenProfile.kt` (순수 Kotlin) — `ScreenProfile.resolve(선택, w, h)` (긴 변/짧은 변 < 1.85 → 태블릿) · `TabletGeometry` (갤탭 S7 FE 1280×2048 실측 상수 · 탭 · OCR 박스) — `verify.py` 13장(v7) 블록 + Kotlin 단위 테스트 `app/src/test/java/.../ScreenProfileTest.kt`(55개, `scratch/crumble-overlay/run_engine_tests.sh`)
   - `Prefs.KEY_DEVICE_PROFILE`(기본 `"auto"`, `"auto"|"phone"|"tablet_10_16"`), 메인 화면 **기기 화면 비율** 카드(Spinner `spDeviceProfile` + `tvDeviceProfileInfo`)
   - `AutoMoveAccessibilityService.setActiveProfile(...)` 로 프로필을 넘기면 좌표 함수들이 폰(v1~v6 그대로)/태블릿(실측) 분기. `OverlayService` 는 화면 크기 확정 · 설정 변경 때마다 프로필을 다시 맞춤

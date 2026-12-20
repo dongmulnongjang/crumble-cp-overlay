@@ -57,6 +57,8 @@ class OverlayService : Service() {
         const val ACTION_PARTTIME_TEST = "com.chunseongjun.crumbleoverlay.action.PARTTIME_TEST"
         const val ACTION_ARENA_TEST = "com.chunseongjun.crumbleoverlay.action.ARENA_TEST"
         const val ACTION_ARENA_STOP = "com.chunseongjun.crumbleoverlay.action.ARENA_STOP"
+        const val ACTION_GUILD_RAID_TEST = "com.chunseongjun.crumbleoverlay.action.GUILD_RAID_TEST"
+        const val ACTION_GUILD_RAID_STOP = "com.chunseongjun.crumbleoverlay.action.GUILD_RAID_STOP"
         const val ACTION_COOKIE_BACKUP = "com.chunseongjun.crumbleoverlay.action.COOKIE_BACKUP"
         const val ACTION_COOKIE_APPLY_RANK = "com.chunseongjun.crumbleoverlay.action.COOKIE_APPLY_RANK"
         const val ACTION_COOKIE_RESTORE = "com.chunseongjun.crumbleoverlay.action.COOKIE_RESTORE"
@@ -619,6 +621,20 @@ class OverlayService : Service() {
     private var arInfoTicketText = ""
     private var arInfoBtnText = ""
 
+    // ---- 길드 토벌전 자동 재도전 (v7.3) 상태 (메인 스레드에서만 읽고 쓴다) ----
+    private enum class GrState { IDLE, START, BATTLE_WAIT, RESULT_SETTLE, AFTER_CLOSE }
+
+    private var grRunning = false
+    private var grGen = 0
+    private var grState = GrState.IDLE
+    private var grBattlePolls = 0
+    private var grTapCount = 0
+    private var grLobbyMisses = 0
+    private var grCloseRetries = 0
+    private var grAfterCloseMisses = 0
+    private var grStartMisses = 0
+    private var grLastAttemptAt = 0L
+
     // ---- 쿠키 레벨 백업 · 1~40위 세팅 · 크럼블 던전 자동 · 원래대로 복구 (v6) 상태 (메인 스레드에서만 읽고 쓴다) ----
     private enum class VdJob { NONE, BACKUP, APPLY, DUNGEON, RESTORE, FULL }
     private enum class VdPhase { IDLE, BACKUP, APPLY, DUNGEON, RESTORE }
@@ -697,6 +713,11 @@ class OverlayService : Service() {
         } else if (key == Prefs.KEY_ARENA_STATUS || key == Prefs.KEY_ARENA_USE_DIAMOND ||
             key == Prefs.KEY_ARENA_MAX_REFRESH
         ) {
+            refreshOverlay()
+        } else if (key == Prefs.KEY_GUILD_RAID_AUTO) {
+            if (!Prefs.isGuildRaidEnabled(prefs) && grRunning) stopGuildRaid("스위치 꺼짐")
+            refreshOverlay()
+        } else if (key == Prefs.KEY_GUILD_RAID_STATUS || key == Prefs.KEY_GUILD_RAID_COUNT) {
             refreshOverlay()
         } else if (key == Prefs.KEY_CRUMBLE_DUNGEON_AUTO) {
             if (!Prefs.isCrumbleDungeonAutoEnabled(prefs) && vdRunning && vdJob == VdJob.DUNGEON) {
@@ -794,6 +815,18 @@ class OverlayService : Service() {
             refreshOverlay()
         }
 
+        override fun onGuildRaidToggle() {
+            val next = !Prefs.isGuildRaidEnabled(prefs)
+            if (next) {
+                Prefs.setGuildRaidCount(prefs, 0)   // 켜면 완료 횟수를 0부터 다시 셈
+                Prefs.setGuildRaidEnabled(prefs, true)
+            } else {
+                stopGuildRaid("오버레이에서 끔")          // 먼저 멈춰 "직전: 사유" 를 보존한 뒤
+                Prefs.setGuildRaidEnabled(prefs, false)  // 스위치를 끈다 (리스너는 이미 멈춘 상태라 no-op)
+            }
+            refreshOverlay()
+        }
+
         override fun onCookieDungeonToggle() {
             val next = !Prefs.isCrumbleDungeonAutoEnabled(prefs)
             prefs.edit().putBoolean(Prefs.KEY_CRUMBLE_DUNGEON_AUTO, next).apply()
@@ -883,6 +916,19 @@ class OverlayService : Service() {
         }
     }
 
+    /** 5초마다 길드 토벌전 자동 재도전(v7.3)이 시작할 때가 됐는지 확인한다. */
+    private val guildRaidTickRunnable = object : Runnable {
+        override fun run() {
+            if (!running) return
+            try {
+                maybeAutoGuildRaid()
+            } catch (t: Throwable) {
+                Log.w(TAG, "guild raid tick failed", t)
+            }
+            if (running) mainHandler.postDelayed(this, GuildRaidBotEngine.TICK_MS)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs.get(this)
@@ -943,6 +989,18 @@ class OverlayService : Service() {
             }
             ACTION_ARENA_STOP -> {
                 mainHandler.post { stopArena("앱에서 즉시 중지") }
+                return START_NOT_STICKY
+            }
+            ACTION_GUILD_RAID_TEST -> {
+                if (running) {
+                    mainHandler.post { startGuildRaidPass(true) }
+                } else {
+                    setStatus(getString(R.string.crumbs_status_need_capture))
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_GUILD_RAID_STOP -> {
+                mainHandler.post { stopGuildRaid("앱에서 즉시 중지") }
                 return START_NOT_STICKY
             }
             ACTION_COOKIE_BACKUP -> {
@@ -1182,6 +1240,10 @@ class OverlayService : Service() {
         arRunning = false
         arGen++
         arLastAttemptAt = 0L
+        grRunning = false
+        grState = GrState.IDLE
+        grGen++
+        grLastAttemptAt = 0L
         vdRunning = false
         vdJob = VdJob.NONE
         vdPhase = VdPhase.IDLE
@@ -1195,6 +1257,7 @@ class OverlayService : Service() {
         mainHandler.postDelayed(fullAutoTickRunnable, FA_TICK_MS)
         mainHandler.postDelayed(partTimeTickRunnable, PT_TICK_MS)
         mainHandler.postDelayed(arenaTickRunnable, AR_TICK_MS)
+        mainHandler.postDelayed(guildRaidTickRunnable, GuildRaidBotEngine.TICK_MS)
         mainHandler.postDelayed(dungeonTickRunnable, VD_TICK_MS)
     }
 
@@ -1215,6 +1278,7 @@ class OverlayService : Service() {
         val wasFull = fullAutoRunning
         val wasPt = ptRunning
         val wasAr = arRunning
+        val wasGr = grRunning
         val wasVd = vdRunning
         crumbsRunning = false
         crumbsSlot = 1
@@ -1228,12 +1292,16 @@ class OverlayService : Service() {
         ptGen++
         arRunning = false
         arGen++
+        grRunning = false
+        grState = GrState.IDLE
+        grGen++
         vdRunning = false
         vdJob = VdJob.NONE
         vdPhase = VdPhase.IDLE
         vdGen++
-        // 시퀀스 잠금이 남아 있지 않게 푼다 (수거/풀자동/아르바이트/아레나/v6 중이었을 때만 접근성 서비스 잠금도 풀어 준다)
+        // 시퀀스 잠금이 남아 있지 않게 푼다 (수거/풀자동/알바/아레나/v6 중이었을 때만 접근성 서비스 잠금도 풀어 준다)
         if (wasCrumbs || wasFull || wasPt || wasAr || wasVd) AutoMoveAccessibilityService.endSequence()
+        if (wasGr) AutoMoveAccessibilityService.endSequence()
         crumbsGen++
         workerHandler?.removeCallbacksAndMessages(null)
         workerHandler = null
@@ -1773,7 +1841,7 @@ class OverlayService : Service() {
             Log.i(TAG, "boss action skipped: accessibility service not connected")
             return
         }
-        if (crumbsRunning || fullAutoRunning || ptRunning || arRunning || vdRunning ||
+        if (crumbsRunning || fullAutoRunning || ptRunning || arRunning || vdRunning || grRunning ||
             AutoMoveAccessibilityService.isSwitchSequenceRunning()
         ) {
             Log.i(TAG, "boss action skipped: another sequence running")
@@ -5677,6 +5745,368 @@ class OverlayService : Service() {
         arFullProbe(gen, AR_AFTER_CHALLENGE_MS, ArState.START)
     }
 
+    // ---------------------------------------------------------------------
+    // 길드 토벌전 자동 재도전 (v7.3)
+    //   START(화면 확인) → 도전하기! 탭 → BATTLE_WAIT(2.5초 폴링 · BATTLE OVER! 대기)
+    //   → RESULT_SETTLE(1.1초 대기 · 점수 카운트 완료·X 표시 보장) → X 탭
+    //   → AFTER_CLOSE(로비 복귀 확인) → 다시 도전하기! … 스위치 OFF 까지
+    //   * 실측 좌표·문구는 GuildRaidBotEngine (420×902 f_01 · 320×687 e_03~e_12)
+    // ---------------------------------------------------------------------
+
+    private fun grIsActive(gen: Int): Boolean = grRunning && gen == grGen
+
+    private fun grStatusLine(message: String): String {
+        val time = SimpleDateFormat("HH:mm", Locale.KOREA).format(Date(System.currentTimeMillis()))
+        return GuildRaidBotEngine.formatStatusLine(Prefs.guildRaidCount(prefs), time, message)
+    }
+
+    private fun grSetStatus(message: String) {
+        try {
+            Prefs.setGuildRaidStatus(prefs, grStatusLine(message))
+        } catch (_: Throwable) {
+        }
+        diag("토벌전", "상태: " + message)
+        refreshOverlay()
+    }
+
+    private fun grTapPoint(pt: Point, gen: Int): Boolean {
+        if (!grIsActive(gen)) return false
+        val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+        if (!ok) grFinish(getString(R.string.crumbs_tap_failed))
+        return ok
+    }
+
+    /** 5초 틱: 길드 토벌전 자동 재도전이 켜져 있고 접근성·화면 인식이 준비됐으면 한 바퀴 시작 */
+    private fun maybeAutoGuildRaid() {
+        if (!running || grRunning) return
+        if (!Prefs.isGuildRaidEnabled(prefs)) return
+        if (!AutoMoveAccessibilityService.isRunning()) return
+        val now = System.currentTimeMillis()
+        if (grLastAttemptAt > 0L && now - grLastAttemptAt < GuildRaidBotEngine.INTERVAL_MS) return
+        startGuildRaidPass(false)
+    }
+
+    /** 길드 토벌전 자동 재도전 시작 (manual=true 면 스위치와 상관없이 1회 테스트) */
+    private fun startGuildRaidPass(manual: Boolean) {
+        if (!running) {
+            if (manual) setStatus(getString(R.string.crumbs_status_need_capture))
+            return
+        }
+        if (grRunning) return
+        if (!AutoMoveAccessibilityService.isRunning()) {
+            if (manual) {
+                Prefs.setGuildRaidStatus(prefs, getString(R.string.crumbs_need_accessibility))
+                refreshOverlay()
+            }
+            return
+        }
+        if (!AutoMoveAccessibilityService.tryBeginSequence()) {
+            Log.i(TAG, "guild raid skipped: another sequence running")
+            grSetStatus("다른 동작 실행 중 · 잠시 후 다시")
+            return
+        }
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            AutoMoveAccessibilityService.endSequence()
+            return
+        }
+        grRunning = true
+        grGen++
+        val gen = grGen
+        grBattlePolls = 0
+        grTapCount = 0
+        grLobbyMisses = 0
+        grCloseRetries = 0
+        grAfterCloseMisses = 0
+        grStartMisses = 0
+        grSetStatus(if (manual) "1회 테스트 시작 · 화면 확인" else "길드 토벌전 자동 시작 · 화면 확인")
+        grFullProbe(gen, OVERLAY_SETTLE_MS, GrState.START)
+    }
+
+    /** 즉시 중지: 진행 중인 바퀴를 끊고 시퀀스 잠금을 푼다. 직전 사유를 "직전:" 으로 보존 */
+    private fun stopGuildRaid(reason: String) {
+        val wasRunning = grRunning
+        grRunning = false
+        grGen++
+        grState = GrState.IDLE
+        if (wasRunning) AutoMoveAccessibilityService.endSequence()
+        grLastAttemptAt = System.currentTimeMillis()
+        val prev = try {
+            Prefs.guildRaidStatus(prefs)
+        } catch (_: Throwable) {
+            ""
+        }
+        // 이미 멈춘 상태에서 한 번 더 불린 경우(오버레이 OFF 와 스위치 변경 알림이 겹칠 때) 직전 사유를 덮어쓰지 않는다
+        if (!wasRunning && statusTailMessage(prev).startsWith("중지")) {
+            diag("토벌전", "이미 중지 상태 · " + reason)
+            refreshOverlay()
+            return
+        }
+        val stopMsg = stoppedWithPrev(reason, prev)
+        try {
+            Prefs.setGuildRaidStatus(prefs, grStatusLine(stopMsg))
+        } catch (_: Throwable) {
+        }
+        diag("토벌전", "중지: " + reason + " | 직전 상태: " + if (prev.isEmpty()) "-" else prev.take(90))
+        Log.i(TAG, "guild raid stopped: " + reason)
+        refreshOverlay()
+    }
+
+    /** 모든 종료 경로에서 부른다: 잠금 해제 + 상태 저장 */
+    private fun grFinish(message: String) {
+        if (!grRunning) return
+        grRunning = false
+        grGen++
+        AutoMoveAccessibilityService.endSequence()
+        grState = GrState.IDLE
+        grLastAttemptAt = System.currentTimeMillis()
+        try {
+            Prefs.setGuildRaidStatus(prefs, grStatusLine(message))
+        } catch (_: Throwable) {
+        }
+        diag("토벌전", "종료: " + message)
+        Log.i(TAG, "guild raid finished: " + grStatusLine(message))
+        refreshOverlay()
+    }
+
+    private fun grProbeRegion(
+        gen: Int,
+        delayMs: Long,
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+        action: (String) -> Unit
+    ) {
+        if (!grIsActive(gen)) return
+        mainHandler.postDelayed({
+            if (!grIsActive(gen)) return@postDelayed
+            // 펼친 오버레이가 있어도 캡처 동안만 잠깐 숨긴다 (알바 전체 판별과 동일)
+            captureRegionNow(x0, y0, x1, y1, 1, true) { bmp ->
+                grOcrBitmap(bmp, gen) { text -> action(text) }
+            }
+        }, delayMs)
+    }
+
+    private fun grOcrBitmap(bmp: Bitmap?, gen: Int, done: (String) -> Unit) {
+        if (!grIsActive(gen)) {
+            bmp?.recycle()
+            return
+        }
+        if (bmp == null) {
+            done("")
+            return
+        }
+        val rec = recognizer
+        if (rec == null) {
+            bmp.recycle()
+            done("")
+            return
+        }
+        try {
+            rec.process(InputImage.fromBitmap(bmp, 0))
+                .addOnSuccessListener { result -> if (grIsActive(gen)) done(result.text) }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "guild raid region ocr failed", e)
+                    if (grIsActive(gen)) done("")
+                }
+                .addOnCompleteListener { bmp.recycle() }
+        } catch (t: Throwable) {
+            Log.w(TAG, "guild raid region ocr start failed", t)
+            bmp.recycle()
+            if (grIsActive(gen)) done("")
+        }
+    }
+
+    private fun grFullProbe(gen: Int, delayMs: Long, state: GrState) {
+        if (!grIsActive(gen)) return
+        grState = state
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            grFinish("화면 크기 없음")
+            return
+        }
+        val x0 = (FA_PROBE_X0 * w).toInt()
+        val x1 = (FA_PROBE_X1 * w).toInt()
+        val y0 = (FA_PROBE_Y0 * w).toInt()
+        val y1 = (h - FA_PROBE_FROM_BOTTOM * w).toInt()
+        grProbeRegion(gen, delayMs, x0, y0, x1, y1) { text ->
+            if (!grIsActive(gen)) return@grProbeRegion
+            grOnProbe(gen, text)
+        }
+    }
+
+    private fun grOnProbe(gen: Int, text: String) {
+        if (!grIsActive(gen)) return
+        val screen = GuildRaidBotEngine.classifyScreen(text)
+        val blocked = GuildRaidBotEngine.blockedReason(text)
+        Log.i(TAG, "guild raid probe: state=" + grState + " screen=" + screen + " blocked=" + blocked)
+        diag("토벌전", "판별 " + grState + " → " + screen + " · ocr=" + CrumbsBotEngine.sanitizeDiagSnippet(text, 30))
+        if (blocked != null) {
+            grFinish(blocked)
+            return
+        }
+        when (grState) {
+            GrState.START -> grOnStart(gen, text, screen)
+            GrState.BATTLE_WAIT -> grOnBattleWait(gen, text, screen)
+            GrState.AFTER_CLOSE -> grOnAfterClose(gen, text, screen)
+            else -> grFinish("알 수 없는 상태")
+        }
+    }
+
+    /** 로비(또는 복귀 확인한 화면)에서 도전하기! 탭 */
+    private fun grTapChallenge(gen: Int) {
+        if (!grIsActive(gen)) return
+        val pt = AutoMoveAccessibilityService.guildRaidChallengePoint(screenW.toFloat(), screenH.toFloat())
+        if (!grTapPoint(pt, gen)) return
+        grTapCount++
+        grLobbyMisses = 0
+        grBattlePolls = 0
+        grSetStatus("도전하기! 탭 → 전투 시작 기다리는 중")
+        grFullProbe(gen, GuildRaidBotEngine.AFTER_TAP_MS, GrState.BATTLE_WAIT)
+    }
+
+    /**
+     * BATTLE OVER! 결과 화면: (완료 횟수 +1) → delayMs 대기(점수 카운트 완료·X 표시 보장)
+     * → 아래 가운데 주황 X 탭 → AFTER_CLOSE 프로브
+     */
+    private fun grCloseResult(gen: Int, delayMs: Long, countThis: Boolean) {
+        if (!grIsActive(gen)) return
+        grState = GrState.RESULT_SETTLE
+        if (countThis) {
+            val next = Prefs.guildRaidCount(prefs) + 1
+            Prefs.setGuildRaidCount(prefs, next)
+            grSetStatus("BATTLE OVER! 완료 " + next + "회 · 결과 화면 닫기 준비")
+        }
+        mainHandler.postDelayed({
+            if (!grIsActive(gen)) return@postDelayed
+            val pt = AutoMoveAccessibilityService.guildRaidClosePoint(screenW.toFloat(), screenH.toFloat())
+            if (!grTapPoint(pt, gen)) return@postDelayed
+            grSetStatus("결과 화면 X 탭 → 길드 토벌전 복귀 확인")
+            grFullProbe(gen, GuildRaidBotEngine.AFTER_CLOSE_MS, GrState.AFTER_CLOSE)
+        }, delayMs)
+    }
+
+    private fun grOnStart(gen: Int, text: String, screen: GuildRaidBotEngine.Screen) {
+        when (screen) {
+            GuildRaidBotEngine.Screen.LOBBY -> {
+                if (GuildRaidBotEngine.hasChallengeButton(text)) {
+                    grStartMisses = 0
+                    grTapCount = 0
+                    grLobbyMisses = 0
+                    val season = GuildRaidBotEngine.parseSeasonRemaining(text)
+                    if (season != null) diag("토벌전", "시즌 종료까지 " + season + " 남음")
+                    grTapChallenge(gen)
+                } else {
+                    // 도전하기! 글자를 못 읽었거나 시즌 종료/도전 불가 화면일 수 있다 — 다시 확인
+                    if (grStartMisses < GuildRaidBotEngine.MAX_START_RETRIES) {
+                        grStartMisses++
+                        grSetStatus("도전하기 버튼 확인 중… (" + grStartMisses + "/" + GuildRaidBotEngine.MAX_START_RETRIES + ")")
+                        grFullProbe(gen, GuildRaidBotEngine.START_MISS_MS, GrState.START)
+                    } else {
+                        grFinish("도전하기 버튼이 보이지 않아요 · 시즌 종료/도전 불가 확인")
+                    }
+                }
+            }
+            GuildRaidBotEngine.Screen.RESULT -> {
+                // 결과 화면에서 켠 경우: 점수 카운트·X 표시를 기다렸다가 닫고 로비로 (횟수는 세지 않음)
+                grSetStatus("BATTLE OVER! 결과 화면 · X 닫기 준비")
+                grCloseResult(gen, GuildRaidBotEngine.RESULT_SETTLE_MS, false)
+            }
+            GuildRaidBotEngine.Screen.BATTLE -> {
+                // 전투 중에 켠 경우: 결과가 뜰 때까지 기다린다
+                grBattlePolls = 0
+                grTapCount = 0
+                grLobbyMisses = 0
+                grSetStatus("이미 전투 중 · 결과 기다리는 중")
+                grFullProbe(gen, GuildRaidBotEngine.BATTLE_POLL_MS, GrState.BATTLE_WAIT)
+            }
+            GuildRaidBotEngine.Screen.OTHER -> {
+                if (grStartMisses < GuildRaidBotEngine.MAX_START_RETRIES) {
+                    grStartMisses++
+                    grFullProbe(gen, GuildRaidBotEngine.START_MISS_MS, GrState.START)
+                } else {
+                    grFinish("길드 토벌전 화면이 아니에요 · 입장/결과 화면에서 켜 주세요")
+                }
+            }
+        }
+    }
+
+    private fun grOnBattleWait(gen: Int, text: String, screen: GuildRaidBotEngine.Screen) {
+        when (screen) {
+            GuildRaidBotEngine.Screen.RESULT -> {
+                grCloseResult(gen, GuildRaidBotEngine.RESULT_SETTLE_MS, true)
+            }
+            GuildRaidBotEngine.Screen.LOBBY -> {
+                // 도전하기! 를 눌렀는데 로비가 그대로 — 화면 전환 지연일 수 있어 한 번 더 확인
+                if (!GuildRaidBotEngine.hasChallengeButton(text)) {
+                    grFinish("도전하기 버튼이 보이지 않아요 · 시즌 종료/도전 불가 확인")
+                    return
+                }
+                when (GuildRaidBotEngine.decideLobbyRepeat(grLobbyMisses, grTapCount)) {
+                    GuildRaidBotEngine.LobbyRepeat.RETRY_PROBE -> {
+                        grLobbyMisses++
+                        grSetStatus("도전하기! 탭 확인 중…")
+                        grFullProbe(gen, GuildRaidBotEngine.CLOSE_MISS_MS, GrState.BATTLE_WAIT)
+                    }
+                    GuildRaidBotEngine.LobbyRepeat.RETAP_CHALLENGE -> {
+                        grSetStatus("도전하기! 다시 탭")
+                        grTapChallenge(gen)
+                    }
+                    GuildRaidBotEngine.LobbyRepeat.STOP -> {
+                        grFinish("도전하기를 눌렀는데 전투가 시작되지 않았어요 · 중지")
+                    }
+                }
+            }
+            else -> {
+                grBattlePolls++
+                if (GuildRaidBotEngine.battleTimeout(grBattlePolls)) {
+                    grFinish("전투 결과 대기 시간 초과(" + GuildRaidBotEngine.maxBattleWaitSeconds() + "초) · 중지")
+                    return
+                }
+                if (grBattlePolls % 8 == 0) {
+                    grSetStatus("전투 진행 중… (" + GuildRaidBotEngine.battleSeconds(grBattlePolls) + "초)")
+                }
+                grFullProbe(gen, GuildRaidBotEngine.BATTLE_POLL_MS, GrState.BATTLE_WAIT)
+            }
+        }
+    }
+
+    private fun grOnAfterClose(gen: Int, text: String, screen: GuildRaidBotEngine.Screen) {
+        val action = GuildRaidBotEngine.decideAfterClose(
+            screen, grCloseRetries, grAfterCloseMisses, GuildRaidBotEngine.hasChallengeButton(text)
+        )
+        when (action) {
+            GuildRaidBotEngine.AfterClose.TAP_CHALLENGE -> {
+                grCloseRetries = 0
+                grAfterCloseMisses = 0
+                grTapCount = 0
+                grLobbyMisses = 0
+                grTapChallenge(gen)   // 로비 복귀 확인 → 바로 다시 도전하기!
+            }
+            GuildRaidBotEngine.AfterClose.RETRY_CLOSE -> {
+                grCloseRetries++
+                grSetStatus("X 탭 후에도 결과 화면 · 다시 닫기 (" + grCloseRetries + "/" + GuildRaidBotEngine.MAX_CLOSE_RETRIES + ")")
+                grCloseResult(gen, GuildRaidBotEngine.CLOSE_RETRY_MS, false)
+            }
+            GuildRaidBotEngine.AfterClose.RETRY_PROBE -> {
+                grAfterCloseMisses++
+                grFullProbe(gen, GuildRaidBotEngine.CLOSE_MISS_MS, GrState.AFTER_CLOSE)
+            }
+            GuildRaidBotEngine.AfterClose.STOP_NO_BUTTON -> {
+                grFinish("도전하기 버튼이 보이지 않아요 · 시즌 종료/도전 불가 확인")
+            }
+            GuildRaidBotEngine.AfterClose.STOP_CLOSE_FAILED -> {
+                grFinish("결과 화면을 닫지 못했어요 · 중지")
+            }
+            GuildRaidBotEngine.AfterClose.STOP_MISSED -> {
+                grFinish("X 닫은 뒤 길드 토벌전 화면을 확인하지 못했어요 · 중지")
+            }
+        }
+    }
+
     // ---- v5 공용 픽셀 비율 · 캡처 도우미 ----
 
     /** ImageReader 의 최신 프레임을 잡는다 (작업 스레드 전용). 없으면 짧게 몇 번 기다린다. */
@@ -6912,6 +7342,8 @@ class OverlayService : Service() {
             partTimeStatus = Prefs.partTimeStatus(prefs),
             arenaAuto = Prefs.isArenaAutoEnabled(prefs),
             arenaStatus = Prefs.arenaStatus(prefs),
+            guildRaid = Prefs.isGuildRaidEnabled(prefs),
+            guildRaidStatus = Prefs.guildRaidStatus(prefs),
             cookieDungeon = Prefs.isCrumbleDungeonAutoEnabled(prefs),
             cookieStatus = Prefs.cookieRankStatus(prefs)
         )

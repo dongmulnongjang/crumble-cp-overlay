@@ -53,6 +53,8 @@ data class OverlayModel(
     val partTimeStatus: String = "",
     val arenaAuto: Boolean = false,
     val arenaStatus: String = "",
+    val guildRaid: Boolean = false,
+    val guildRaidStatus: String = "",
     val cookieDungeon: Boolean = false,
     val cookieStatus: String = ""
 )
@@ -83,6 +85,7 @@ class OverlayView(
         fun onCrumbsFullToggle()
         fun onPartTimeToggle()
         fun onArenaToggle()
+        fun onGuildRaidToggle()
         fun onCookieDungeonToggle()
         fun onCookieStop()
     }
@@ -116,6 +119,8 @@ class OverlayView(
     private val tvPartTimeStatus = TextView(context)
     private val btnArenaToggle = TextView(context)
     private val tvArenaStatus = TextView(context)
+    private val btnGuildRaidToggle = TextView(context)
+    private val tvGuildRaidStatus = TextView(context)
     private val btnCookieToggle = TextView(context)
     private val btnCookieStop = TextView(context)
     private val tvCookieStatus = TextView(context)
@@ -656,6 +661,53 @@ class OverlayView(
             )
         )
 
+        // 길드 토벌전 자동 재도전 (v7.3): [토벌전: ON/OFF] + 최근 상태 한 줄
+        val grDivider = View(context)
+        grDivider.setBackgroundColor(Color.parseColor("#33FFFFFF"))
+        panel.addView(
+            grDivider,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(8)
+            }
+        )
+
+        val grRow = LinearLayout(context)
+        grRow.orientation = LinearLayout.HORIZONTAL
+        grRow.gravity = Gravity.CENTER_VERTICAL
+        grRow.setPadding(0, dp(6), 0, 0)
+
+        btnGuildRaidToggle.text = "토벌전: OFF"
+        btnGuildRaidToggle.textSize = 12f
+        btnGuildRaidToggle.setTypeface(Typeface.DEFAULT_BOLD)
+        btnGuildRaidToggle.gravity = Gravity.CENTER
+        btnGuildRaidToggle.setPadding(dp(6), dp(2), dp(6), dp(2))
+        btnGuildRaidToggle.setOnClickListener {
+            listener.onGuildRaidToggle()
+            if (lastModel?.guildRaid == true) collapse()
+        }
+        grRow.addView(btnGuildRaidToggle, LinearLayout.LayoutParams(0, dp(36), 1f))
+
+        panel.addView(
+            grRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        tvGuildRaidStatus.setTextColor(Color.parseColor("#94A3B8"))
+        tvGuildRaidStatus.textSize = 11f
+        tvGuildRaidStatus.setPadding(0, dp(4), 0, 0)
+        tvGuildRaidStatus.maxLines = 1
+        tvGuildRaidStatus.ellipsize = android.text.TextUtils.TruncateAt.END
+        panel.addView(
+            tvGuildRaidStatus,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
         // 쿠키 1~40위 & 레벨 복구 / 던전 자동 (v6): [크럼블 던전: ON/OFF] [중지] + 최근 상태 한 줄
         val vdDivider = View(context)
         vdDivider.setBackgroundColor(Color.parseColor("#33FFFFFF"))
@@ -1037,6 +1089,36 @@ class OverlayView(
         tvArenaStatus.setTextColor(
             when {
                 model.arenaAuto -> Color.parseColor("#CBD5E1")
+                else -> Color.parseColor("#94A3B8")
+            }
+        )
+
+        // 길드 토벌전 자동 재도전 (v7.3) 버튼·상태
+        btnGuildRaidToggle.text = if (model.guildRaid) "토벌전: ON" else "토벌전: OFF"
+        btnGuildRaidToggle.setTextColor(if (model.guildRaid) Color.WHITE else Color.parseColor("#CBD5E1"))
+        btnGuildRaidToggle.background = if (model.guildRaid) {
+            roundedBg(
+                Color.parseColor("#14532D"),
+                Color.parseColor("#22C55E"),
+                dp(8),
+                dp(1)
+            )
+        } else {
+            roundedBg(
+                Color.parseColor("#2A3444"),
+                Color.parseColor("#475569"),
+                dp(8),
+                dp(1)
+            )
+        }
+        tvGuildRaidStatus.text = if (model.guildRaidStatus.isEmpty()) {
+            "최근 토벌전: 대기 중"
+        } else {
+            "최근 토벌전: " + model.guildRaidStatus
+        }
+        tvGuildRaidStatus.setTextColor(
+            when {
+                model.guildRaid -> Color.parseColor("#CBD5E1")
                 else -> Color.parseColor("#94A3B8")
             }
         )

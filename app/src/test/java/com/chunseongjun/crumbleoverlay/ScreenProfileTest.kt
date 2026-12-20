@@ -177,13 +177,34 @@ fun main() {
     t("태블릿 타일 박스 폭/높이 = 2 × 0.073W = 187px",
         near(pb[2] - pb[0], 2f * G.PT_TILE_HALF * W, 0.5f))
 
+    // ---- 4-b. 길드 토벌전 (v7.3 · 태블릿 실측 없음 → 폰 비율 그대로 하단 기준 H − k·W) ----
+    val grcT = G.guildRaidChallenge(W, H)
+    t("태블릿 길드 토벌전 도전하기 (비율 추정): (0.496W, 아래 0.267W) = (634.9, 1706.2)",
+        near(grcT.x, 0.496f * W) && near(grcT.y, H - 0.267f * W))
+    t("태블릿 길드 토벌전 도전하기 y = H − k·W 공식 (하단 기준)",
+        near(grcT.y, H - G.GR_CHALLENGE_FROM_BOTTOM * W))
+    val grxT = G.guildRaidClose(W, H)
+    t("태블릿 길드 토벌전 결과 X (비율 추정): (0.496W, 아래 0.065W) = (634.9, 1964.8) — closeX 와 같은 자리",
+        near(grxT.x, 0.496f * W) && near(grxT.y, H - 0.065f * W) &&
+            near(grxT.x, G.closeX(W, H).x) && near(grxT.y, G.closeX(W, H).y))
+    val grcP = G.guildRaidChallenge(420f, 902f)
+    t("폰 420×902 길드 토벌전 도전하기: (208.3, 789.9) — f_01 버튼 안",
+        near(grcP.x, 0.496f * 420f) && near(grcP.y, 902f - 0.267f * 420f))
+    val grxP = G.guildRaidClose(320f, 687f)
+    t("폰 320×687 길드 토벌전 결과 X: (158.7, 666.2) — e_06 주황 X 버튼(646..686) 안",
+        near(grxP.x, 0.496f * 320f) && near(grxP.y, 687f - 0.065f * 320f))
+    t("길드 토벌전 상수: GR_CHALLENGE 0.496/0.267 · GR_CLOSE = SW_CLOSE(0.496/0.065)",
+        near(G.GR_CHALLENGE_X, 0.496f) && near(G.GR_CHALLENGE_FROM_BOTTOM, 0.267f) &&
+            near(G.GR_CLOSE_X, 0.496f) && near(G.GR_CLOSE_FROM_BOTTOM, 0.065f))
+
     // ---- 5. 안내 문구 (실측/추정 솔직 표기) ----
     val descTab = S.describe(S.SELECT_AUTO, 1280f, 2048f)
     t("describe(태블릿): 프로필·실측 완료·비율 추정 문구 포함",
         descTab.contains("태블릿 (갤탭 S7 FE · 10:16)") && descTab.contains("실측 완료") &&
             descTab.contains("쿠키 상세") && descTab.contains("아레나") && descTab.contains("의뢰 지도") &&
             descTab.contains("쿠키 목록") && descTab.contains("비율 추정") && descTab.contains("초기화 팝업") &&
-            descTab.contains("스테퍼") && descTab.contains("던전") && descTab.contains("골라보기 필터"))
+            descTab.contains("스테퍼") && descTab.contains("던전") && descTab.contains("골라보기 필터") &&
+            descTab.contains("길드 토벌전"))
     val descPhone = S.describe(S.SELECT_AUTO, 1080f, 2316f)
     t("describe(폰): 폰 프로필 · v1~v6 좌표 그대로 문구",
         descPhone.contains("폰 (9:19.3)") && descPhone.contains("v1~v6 폰 좌표 그대로"))

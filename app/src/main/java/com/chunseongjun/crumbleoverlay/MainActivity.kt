@@ -101,6 +101,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnArenaStop: Button
     private var updatingArenaUi = false
 
+    // 길드 토벌전 자동 재도전 (v7.3) 카드
+    private lateinit var switchGuildRaidAuto: SwitchCompat
+    private lateinit var tvGuildRaidStatus: TextView
+    private lateinit var btnGuildRaidStop: Button
+
     // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6) 카드
     private lateinit var switchCrumbleDungeonAuto: SwitchCompat
     private lateinit var tvCookieRankStatus: TextView
@@ -270,6 +275,20 @@ class MainActivity : AppCompatActivity() {
         updateUi()
     }
 
+    private val guildRaidSwitchListener = CompoundButton.OnCheckedChangeListener { _, checked ->
+        if (checked) Prefs.setGuildRaidCount(prefs, 0)   // 켜면 완료 횟수를 0부터 다시 셈
+        Prefs.setGuildRaidEnabled(prefs, checked)
+        if (checked && !AutoMoveAccessibilityService.isEnabledInSettings(this)) {
+            Toast.makeText(
+                this,
+                "접근성 서비스에서 '동물농장 편해져라 얍'을 켜 주세요. 설정 화면으로 이동합니다.",
+                Toast.LENGTH_LONG
+            ).show()
+            openAccessibilitySettings()
+        }
+        updateUi()
+    }
+
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         runOnUiThread { updateUi() }
     }
@@ -333,6 +352,11 @@ class MainActivity : AppCompatActivity() {
         spArenaMaxRefresh = findViewById(R.id.spArenaMaxRefresh)
         tvArenaStatus = findViewById(R.id.tvArenaStatus)
         btnArenaStop = findViewById(R.id.btnArenaStop)
+
+        // 길드 토벌전 자동 재도전 (v7.3) 카드
+        switchGuildRaidAuto = findViewById(R.id.switchGuildRaidAuto)
+        tvGuildRaidStatus = findViewById(R.id.tvGuildRaidStatus)
+        btnGuildRaidStop = findViewById(R.id.btnGuildRaidStop)
 
         // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6) 카드
         switchCrumbleDungeonAuto = findViewById(R.id.switchCrumbleDungeonAuto)
@@ -444,6 +468,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
         btnArenaStop.setOnClickListener { stopArena() }
+
+        // 길드 토벌전 자동 재도전 (v7.3)
+        switchGuildRaidAuto.setOnCheckedChangeListener(guildRaidSwitchListener)
+        btnGuildRaidStop.setOnClickListener { stopGuildRaid() }
 
         // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6)
         switchCrumbleDungeonAuto.setOnCheckedChangeListener(crumbleDungeonSwitchListener)
@@ -835,6 +863,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------------------------------------------------------------
+    // 길드 토벌전 자동 재도전 (v7.3)
+    // ---------------------------------------------------------------------
+
+    private fun stopGuildRaid() {
+        // 스위치를 끄면 서비스가 즉시 중지하고 "직전: 사유" 를 보존한다
+        Prefs.setGuildRaidEnabled(prefs, false)
+        updateUi()
+        try {
+            val intent = Intent(this, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_GUILD_RAID_STOP
+            }
+            startService(intent)
+            Toast.makeText(this, "길드 토벌전 자동 재도전을 즉시 멈췄어요.", Toast.LENGTH_SHORT).show()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "중지하지 못했어요: ${t.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // ---------------------------------------------------------------------
     // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6)
     // ---------------------------------------------------------------------
 
@@ -1212,6 +1259,13 @@ class MainActivity : AppCompatActivity() {
         updatingArenaUi = false
 
         tvArenaStatus.text = "최근 상태: " + Prefs.arenaStatus(prefs)
+
+        // ---- 길드 토벌전 자동 재도전 (v7.3) 카드 ----
+        switchGuildRaidAuto.setOnCheckedChangeListener(null)
+        switchGuildRaidAuto.isChecked = Prefs.isGuildRaidEnabled(prefs)
+        switchGuildRaidAuto.setOnCheckedChangeListener(guildRaidSwitchListener)
+        tvGuildRaidStatus.text = "최근 상태: " + Prefs.guildRaidStatus(prefs) +
+            "\n" + getString(R.string.guild_raid_count_label) + ": " + Prefs.guildRaidCount(prefs) + "회"
 
         // ---- 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 원래 레벨 복구 (v6) 카드 ----
         switchCrumbleDungeonAuto.setOnCheckedChangeListener(null)

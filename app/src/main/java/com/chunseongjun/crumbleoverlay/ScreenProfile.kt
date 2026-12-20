@@ -104,7 +104,7 @@ object ScreenProfile {
         if (p == DeviceProfile.TABLET_10_16) {
             return head + "태블릿 (갤탭 S7 FE · 10:16) 프로필 · " + mode + "\n" +
                 "실측 완료: 쿠키 상세 · 아레나 · 의뢰 지도 · 쿠키 목록\n" +
-                "비율 추정(폰 비율 그대로): 초기화 팝업 · 롱프레스 스테퍼 · 크럼블 던전 · 골라보기 필터 · 전투 HUD"
+                "비율 추정(폰 비율 그대로): 초기화 팝업 · 롱프레스 스테퍼 · 크럼블 던전 · 골라보기 필터 · 전투 HUD · 길드 토벌전"
         }
         return head + "폰 (9:19.3) 프로필 · " + mode + "\n" +
             "v1~v6 폰 좌표 그대로예요. (S23 Ultra 등 9:19.3 실측 기준)"
@@ -242,6 +242,18 @@ object TabletGeometry {
     const val LIST_TAB_Y_FROM_BOTTOM = 0.186f
     const val LIST_NAV_Y_FROM_BOTTOM = 0.077f
 
+    // =====================================================================
+    // 5) 길드 토벌전 자동 재도전 (v7.3 · 태블릿 실측 스크린샷 없음 → 폰 비율 그대로 "비율 추정")
+    //    - 도전하기! 중심: 폰 실측(420×902 f_01 · 320×687 e_10/e_12) (0.496W, 아래 0.267W)
+    //    - 결과 X: 아래 가운데 주황 X 라 태블릿 실측 SW_CLOSE(0.496W, 아래 0.065W) 자리를 그대로 쓰고
+    //      closeX() 와 같은 함수를 상다 (태블릿 실측: 픽셀 (635,1965)).
+    //    - 아래 기준 y = H − k·W 공식은 폰·태블릿 동일. 태블릿 실측이 생기면 이 상수만 바꾸면 된다.
+    // =====================================================================
+    const val GR_CHALLENGE_X = 0.496f
+    const val GR_CHALLENGE_FROM_BOTTOM = 0.267f
+    const val GR_CLOSE_X = SW_CLOSE_X
+    const val GR_CLOSE_FROM_BOTTOM = SW_CLOSE_FROM_BOTTOM
+
     // ---- 탭 좌표 (실측) ----
 
     fun topTap(xFrac: Float, yFrac: Float, w: Float): TapXY = TapXY(xFrac * w, yFrac * w)
@@ -276,6 +288,13 @@ object TabletGeometry {
 
     /** 아래 가운데 주황 X (의뢰 지도 보상 팝업 닫기 · 프리셋 전환 ④ · 쿠키 목록 내비) */
     fun closeX(w: Float, h: Float): TapXY = bottomTap(SW_CLOSE_X, SW_CLOSE_FROM_BOTTOM, w, h)
+
+    /** 길드 토벌전 입장(로비) 화면의 "도전하기!" 주황 버튼 (v7.3 · 태블릿은 폰 비율 추정) */
+    fun guildRaidChallenge(w: Float, h: Float): TapXY =
+        bottomTap(GR_CHALLENGE_X, GR_CHALLENGE_FROM_BOTTOM, w, h)
+
+    /** 길드 토벌전 BATTLE OVER! 결과 화면의 아래 가운데 주황 X (태블릿 실측 closeX 와 같은 자리) */
+    fun guildRaidClose(w: Float, h: Float): TapXY = closeX(w, h)
 
     /** 골라보기 버튼 (쿠키 목록 왼쪽 아래) */
     fun ptFilter(w: Float, h: Float): TapXY = bottomTap(PT_FILTER_X, PT_FILTER_FROM_BOTTOM, w, h)

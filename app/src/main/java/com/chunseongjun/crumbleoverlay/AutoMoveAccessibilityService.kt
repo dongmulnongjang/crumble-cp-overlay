@@ -181,6 +181,19 @@ class AutoMoveAccessibilityService : AccessibilityService() {
         const val ARENA_RESULT_NEXT_FROM_BOTTOM = 0.286f
 
         // -----------------------------------------------------------------
+        // 길드 토벌전 자동 재도전 (v7.3) 탭 좌표 — 화면 폭 W 기준 비율, 아래쪽 UI 는 y = H - k*W
+        // (영상 프레임 420×902 f_01/f_68/f_69 · 320×687 e_10/e_12 로비, e_03~e_07 결과 실측)
+        //  * 도전하기! (주황): 로비 버튼 x 145..272 px (0.345..0.648W) · y 768..812 (아래 0.319..0.214W)
+        //    → 중심 (0.496W, 아래 0.267W)   (e_10: 중심 (0.500W, 아래 0.264W))
+        //  * 결과 화면 주황 X: 버튼 x 137..180 px (0.428..0.566W) · y 646..686 (아래 0.128..0W)
+        //    노란 X 중심 아래 0.044~0.079W → 기존 SW_CLOSE(0.496W, 아래 0.0712W) 와 같은 버튼·같은 좌표
+        // -----------------------------------------------------------------
+        const val GUILD_RAID_CHALLENGE_X = 0.496f
+        const val GUILD_RAID_CHALLENGE_FROM_BOTTOM = 0.267f
+        const val GUILD_RAID_CLOSE_X = 0.496f
+        const val GUILD_RAID_CLOSE_FROM_BOTTOM = 0.0712f
+
+        // -----------------------------------------------------------------
         // 쿠키 레벨 백업 · 1~40위 세팅 · 던전 자동 · 복구 (v6) 탭 좌표 — 화면 폭 W 기준 비율
         // (영상 프레임 420x902 · 스크린샷 955x2048 실측)
         //  * 화면 위쪽 상세 UI(이름 배너·레벨·공격력·Lv 초기화·스테퍼)는 y = 비율 × W (위에서부터)
@@ -538,6 +551,18 @@ class AutoMoveAccessibilityService : AccessibilityService() {
 
         fun arenaResultNextPoint(w: Float, h: Float): Point =
             crumbsBottomPoint(ARENA_RESULT_NEXT_X, ARENA_RESULT_NEXT_FROM_BOTTOM, w, h)
+
+        // ---- 길드 토벌전 자동 재도전 (v7.3) 좌표 헬퍼 ----
+
+        /** 길드 토벌전 입장(로비) 화면의 "도전하기!" 주황 버튼 */
+        fun guildRaidChallengePoint(w: Float, h: Float): Point =
+            if (isTabletActive()) tapToPoint(TabletGeometry.guildRaidChallenge(w, h))
+            else crumbsBottomPoint(GUILD_RAID_CHALLENGE_X, GUILD_RAID_CHALLENGE_FROM_BOTTOM, w, h)
+
+        /** 길드 토벌전 BATTLE OVER! 결과 화면의 아래 가운데 주황 X (프리셋 X·던전 X 와 같은 자리) */
+        fun guildRaidClosePoint(w: Float, h: Float): Point =
+            if (isTabletActive()) tapToPoint(TabletGeometry.guildRaidClose(w, h))
+            else crumbsBottomPoint(GUILD_RAID_CLOSE_X, GUILD_RAID_CLOSE_FROM_BOTTOM, w, h)
 
         /**
          * k번째(1..7) 프리셋 줄의 화면 픽셀 좌표.

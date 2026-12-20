@@ -83,6 +83,12 @@ object Prefs {
     const val KEY_DIAG_LOG = "diag_log"                 // 최근 실행 로그 (줄바꿈 문자열, 최대 DIAG_LOG_MAX_LINES줄)
     const val DIAG_LOG_MAX_LINES = 150
 
+    // ---- 길드 토벌전 자동 재도전 (v7.3 · 기본 OFF) ----
+    const val KEY_GUILD_RAID_AUTO = "guild_raid_auto_enabled"   // 길드 토벌전 자동 재도전 마스터 스위치 (기본 false)
+    const val KEY_GUILD_RAID_STATUS = "guild_raid_status"       // 최근 토벌전 상태 문자열
+    const val KEY_GUILD_RAID_COUNT = "guild_raid_count"         // 완료 횟수 (스위치를 켤 때 0부터 다시 셈)
+    const val DEFAULT_GUILD_RAID_STATUS = "대기 중"
+
     const val DEFAULT_BOSS_MOVE_MS = 2000L
     const val MIN_BOSS_MOVE_MS = 500L
     const val MAX_BOSS_MOVE_MS = 4000L
@@ -413,5 +419,34 @@ object Prefs {
             }
         } catch (_: Throwable) {
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // 길드 토벌전 자동 재도전 (v7.3)
+    //   길드 토벌전 로비에서 도전하기! → BATTLE OVER! → X → 다시 도전하기! 반복.
+    //   기본 OFF. 켜면 완료 횟수를 0부터 다시 센다.
+    // ---------------------------------------------------------------------
+
+    /** 길드 토벌전 자동 재도전 스위치 (기본 OFF) */
+    fun isGuildRaidEnabled(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_GUILD_RAID_AUTO, false)
+
+    fun setGuildRaidEnabled(p: SharedPreferences, enabled: Boolean) {
+        p.edit().putBoolean(KEY_GUILD_RAID_AUTO, enabled).apply()
+    }
+
+    /** 최근 토벌전 상태 문자열 (아직 없으면 "대기 중") */
+    fun guildRaidStatus(p: SharedPreferences): String =
+        p.getString(KEY_GUILD_RAID_STATUS, DEFAULT_GUILD_RAID_STATUS) ?: DEFAULT_GUILD_RAID_STATUS
+
+    fun setGuildRaidStatus(p: SharedPreferences, text: String) {
+        p.edit().putString(KEY_GUILD_RAID_STATUS, text).apply()
+    }
+
+    /** 완료 횟수 (BATTLE OVER! 결과를 닫고 한 판을 마칠 때마다 +1) */
+    fun guildRaidCount(p: SharedPreferences): Int = p.getInt(KEY_GUILD_RAID_COUNT, 0)
+
+    fun setGuildRaidCount(p: SharedPreferences, count: Int) {
+        p.edit().putInt(KEY_GUILD_RAID_COUNT, count.coerceAtLeast(0)).apply()
     }
 }
