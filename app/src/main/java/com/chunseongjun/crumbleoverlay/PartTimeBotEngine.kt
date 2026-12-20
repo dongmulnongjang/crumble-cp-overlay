@@ -83,6 +83,11 @@ object PartTimeBotEngine {
             return Screen.FILTER
         }
         if (flat.contains("아르바이트모집") || flat.contains("동행쿠키고르기")) return Screen.POSTER
+        // v7.5: 실기기 로그(13:01:25)의 OCR 변형 — "1 의로 L용 아르바이트 모집 한정판 굿즈"
+        //   ("아르바이트 모집" 글자를 놓치고 "한정판 굿즈" · "의로 L용" 만 남아도 포스터로 인정)
+        if (flat.contains("한정판굿즈") || (flat.contains("한정판") && flat.contains("모집")) ||
+            up.contains("의로L용")
+        ) return Screen.POSTER
         if (flat.contains("동행쿠키") && (flat.contains("자격요건") || flat.contains("아르바이트시작"))) {
             return Screen.SELECT
         }
@@ -106,15 +111,20 @@ object PartTimeBotEngine {
             return Screen.RESULT
         }
         // 의뢰 지도 (v7.1): 상단 "부스러기 쟁탈전" 장식 제목 OCR 이 흔들려도 지도 HUD/버튼 글자로 알아본다
+        // v7.5: 접힌 오버레이 알약('이면 2단 · CP 인식 중…')이 제목을 가려도 지역 이름(3급지 여유…)으로 알아본다
         val mapHud = flat.contains("내점령") || flat.contains("정찰현황") || flat.contains("랜드마크") ||
             flat.contains("사무실") || flat.contains("교환소") || flat.contains("갱신가능") ||
-            flat.contains("정찰완료") || flat.contains("공격가능")
+            flat.contains("정찰완료") || flat.contains("공격가능") ||
+            flat.contains("급지") || flat.contains("여유")
         if (flat.contains("부스러기") && (flat.contains("의뢰지도") || flat.contains("쟁탈전"))) {
             return Screen.MAP
         }
         if (flat.contains("쟁탈전") && mapHud) return Screen.MAP
         if (flat.contains("의뢰지도") && mapHud) return Screen.MAP
         if (flat.contains("내점령포탈") && flat.contains("정찰현황")) return Screen.MAP
+        // v7.5: 제목이 접힌 알약에 가려도 지역 이름(3급지/여유) · 갱신 가능 · 내 점령 · 정찰 현황 으로 의뢰 지도
+        if (flat.contains("급지") || flat.contains("여유") || flat.contains("갱신가능") ||
+            flat.contains("내점령") || flat.contains("정찰현황")) return Screen.MAP
         return Screen.OTHER
     }
 

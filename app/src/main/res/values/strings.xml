@@ -42,11 +42,11 @@
 
     <!-- 부스러기 쟁탈전 자동 수거 -->
     <string name="crumbs_card_title">부스러기 쟁탈전 자동 수거 (선택 · 기본 꺼짐)</string>
-    <string name="crumbs_switch">일정 시간마다 의뢰 지도 4곳 자동 수거</string>
+    <string name="crumbs_switch">일정 시간마다 의뢰 지도 돈 아이콘 자동 수거</string>
     <string name="crumbs_interval_label">수거 간격</string>
     <string name="crumbs_last_none">최근 수거: 없음</string>
     <string name="btn_crumbs_test">지금 1회 수거 테스트</string>
-    <string name="crumbs_card_help">부스러기 쟁탈전 → 의뢰 지도 화면을 열어 둔 상태에서만 동작해요. 화면 맨 위 글자를 읽어 의뢰 지도가 맞으면 아래 포탈 4곳(R·SSR·U)을 차례로 누르고, 보상 팝업(채굴 성공!)이 떴을 때만 아래 가운데 주황 X로 닫아요. 팝업이 없으면 X를 누르지 않아요. 접근성 서비스와 화면 인식이 켜져 있어야 해요.</string>
+    <string name="crumbs_card_help">부스러기 쟁탈전 → 의뢰 지도 화면을 열어 둔 상태에서만 동작해요. 화면 맨 위 글자를 읽어 의뢰 지도가 맞으면 내 포탈 위에 뜬 돈 아이콘(초록 지폐·금색 동전)을 1번 눌러 내 땅 보상을 한번에 일괄 수거하고(돈 아이콘을 못 찾으면 1번 포탈을 1번 눌러요), 보상 팝업(채굴 성공!)이 떴을 때만 아래 가운데 주황 X로 닫아요. 포탈 상세 패널이 열리면 보상 받기 → ↩로 닫아요. 접근성 서비스와 화면 인식이 켜져 있어야 해요.</string>
     <string name="crumbs_not_map">의뢰 지도 아님 · 대기</string>
     <string name="crumbs_need_accessibility">접근성 서비스가 꺼져 있어요</string>
     <string name="crumbs_sequence_busy">다른 동작 실행 중 · 잠시 후 다시</string>
@@ -65,7 +65,7 @@
     <string name="crumbs_full_status_default">최근 상태: 대기 중</string>
     <string name="btn_crumbs_unlock_test">봉인 해제 1회 테스트</string>
     <string name="btn_crumbs_full_stop">즉시 중지</string>
-    <string name="crumbs_full_card_help">부스러기 쟁탈전 → 의뢰 지도 화면을 열어 둔 채로 밤새 두면, ① 내 포탈 4곳 수거(+봉인 포탈 해제·보상 받기) ② 12시간 갱신이 되면 지도 새로고침, 정찰 현황이 4/4 미만이면 알바 정찰 보내기 ③ 지도의 \'공격 가능!\' 배지를 찾아 공격 준비 패널을 읽고 ④ 누적 보상 시간이 없으면 넘기고, 내 투력이 상대 이상이거나 누적 시간이 기준(기본 4시간) 이상일 때만 곰젤리를 최대 고용한 뒤 공격 ⑤ \'포탈 공격 성공!\' 에서 새 포탈이 등급·시간당 보상·남은 보상% 로 더 좋을 때만 가장 약한 슬롯과 교체하고 아니면 넘어가요. 접근성 서비스와 화면 인식(2단계)이 켜져 있어야 해요. 기존 \'쟁탈전 수거\'는 풀자동이 켜진 동안 쉬어요.</string>
+    <string name="crumbs_full_card_help">부스러기 쟁탈전 → 의뢰 지도 화면을 열어 둔 채로 밤새 두면, ① 내 포탈 돈 아이콘 1회 탭 일괄 수거(+봉인 포탈 해제·보상 받기) ② 12시간 갱신이 되면 지도 새로고침, 정찰 현황이 4/4 미만이면 알바 정찰 보내기 ③ 지도의 \'공격 가능!\' 배지를 찾아 공격 준비 패널을 읽고 ④ 누적 보상 시간이 없으면 넘기고, 내 투력이 상대 이상이거나 누적 시간이 기준(기본 4시간) 이상일 때만 곰젤리를 최대 고용한 뒤 공격 ⑤ \'포탈 공격 성공!\' 에서 새 포탈이 등급·시간당 보상·남은 보상% 로 더 좋을 때만 가장 약한 슬롯과 교체하고 아니면 넘어가요. 접근성 서비스와 화면 인식(2단계)이 켜져 있어야 해요. 기존 \'쟁탈전 수거\'는 풀자동이 켜진 동안 쉬어요.</string>
 
     <!-- 아르바이트 자동화 (v5) -->
     <string name="parttime_card_title">아르바이트 자동화 (v5 · 기본 꺼짐)</string>

@@ -757,7 +757,7 @@ class MainActivity : AppCompatActivity() {
             startService(intent)
             Toast.makeText(
                 this,
-                "쟁탈전 수거 테스트를 시작했어요. 의뢰 지도 화면이면 4곳을 차례로 확인해요.",
+                "쟁탈전 수거 테스트를 시작했어요. 의뢰 지도 화면이면 돈 아이콘을 1번 눌러 일괄 수거해요.",
                 Toast.LENGTH_LONG
             ).show()
         } catch (t: Throwable) {

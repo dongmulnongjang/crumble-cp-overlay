@@ -220,10 +220,11 @@ object TabletGeometry {
     // v7.4: 의뢰 지도 "정찰 현황 N/4" 줄 전용 OCR 박스 (태블릿 1280×2048 실측)
     //   글자 bbox px x 16..259 · y 1723..1767 (내 점령 포탈 줄 1647..1688 아래 · 그 아래 1790+ 는 비어 있음)
     //   → x 0~0.28W(358) · 아래에서부터 k 0.264(1710) ~ 0.205(1786)
+    // v7.5: 높이 1.2배 확대 — '0/4 ⓘ' 가 잘리지 않게 (k 0.270 ~ 0.199 → px y 1702..1793)
     const val CRUMBS_SCOUT_X0 = 0.0f
     const val CRUMBS_SCOUT_X1 = 0.28f
-    const val CRUMBS_SCOUT_FROM_BOTTOM_TOP = 0.264f
-    const val CRUMBS_SCOUT_FROM_BOTTOM_BOTTOM = 0.205f
+    const val CRUMBS_SCOUT_FROM_BOTTOM_TOP = 0.270f
+    const val CRUMBS_SCOUT_FROM_BOTTOM_BOTTOM = 0.199f
 
     // =====================================================================
     // 4) 쿠키 목록 (실측 · Screenshot_20261220_033657, 1280×2048)

@@ -193,33 +193,53 @@ class OverlayService : Service() {
         private const val FA_PROBE_FROM_BOTTOM = 0.025
         // v7.1: 오버레이를 접은 뒤 첫 OCR 전에 화면이 정리될 시간 (오버레이 패널이 OCR 을 가리지 않게)
         private const val OVERLAY_SETTLE_MS = 400L
-        // 공격 준비 패널 안내 줄 (공격 성공 보상 / 정령 획득 확률 / 1시간 누적 보상 / 남은 보상량)
-        private const val FA_INFO_X0 = 0.02
-        private const val FA_INFO_X1 = 0.98
-        private const val FA_INFO_FROM_BOTTOM_TOP = 1.21
-        private const val FA_INFO_FROM_BOTTOM_BOTTOM = 0.92
+        // v7.5: 공격 준비(PREP) 패널 필드별 OCR 박스 — 실기기 프레임 596×1280(1000325736 t=3.5s) 실측
+        //   · "1시간 누적 보상" 라벨 (372..491 × 628..647, k 1.094..1.062) + 숫자 줄 (383..556 × 653..684)
+        //       → x 0.60..0.97W · 아래 1.11..0.985W
+        //   · 상대 투력 "101.02M" (38..250 × 798..816, k 0.809..0.779) → x 0.02..0.47W · 아래 0.83..0.76W
+        //   · 내 투력 "289.19M" (37..259 × 1018..1035, k 0.440..0.411) → x 0.02..0.47W · 아래 0.46..0.395W
+        //   · "공격하기" (263..335 × 1098..1120) · "8/10" (273..305 × 1118..1130, k 0.277..0.247)
+        //       → x 0.40..0.62W · 아래 0.325..0.235W  (v7.4 이전 박스는 0.27 이하라 8/10 위가 잘렸다)
+        private const val FA_HOURS_X0 = 0.60
+        private const val FA_HOURS_X1 = 0.97
+        private const val FA_HOURS_FROM_BOTTOM_TOP = 1.11
+        private const val FA_HOURS_FROM_BOTTOM_BOTTOM = 0.985
         // 공격 준비 패널: 위(분홍) 줄 = 상대 투력. 닉네임은 읽지 않고 화면 위치(줄)로만 구분한다.
-        private const val FA_ENEMY_X0 = 0.04
-        private const val FA_ENEMY_X1 = 0.60
-        private const val FA_ENEMY_FROM_BOTTOM_TOP = 0.885
-        private const val FA_ENEMY_FROM_BOTTOM_BOTTOM = 0.755
+        private const val FA_ENEMY_X0 = 0.02
+        private const val FA_ENEMY_X1 = 0.47
+        private const val FA_ENEMY_FROM_BOTTOM_TOP = 0.83
+        private const val FA_ENEMY_FROM_BOTTOM_BOTTOM = 0.76
         // 공격 준비 패널: 아래(하늘) 줄 = 내 투력. 닉네임·계정값과 무관하게 위치로만 구분한다.
-        private const val FA_MY_X0 = 0.04
-        private const val FA_MY_X1 = 0.60
-        private const val FA_MY_FROM_BOTTOM_TOP = 0.48
-        private const val FA_MY_FROM_BOTTOM_BOTTOM = 0.325
+        private const val FA_MY_X0 = 0.02
+        private const val FA_MY_X1 = 0.47
+        private const val FA_MY_FROM_BOTTOM_TOP = 0.46
+        private const val FA_MY_FROM_BOTTOM_BOTTOM = 0.395
         // 공격 준비 패널: 공격하기 버튼 + 남은 횟수 (8/10)
-        private const val FA_TICKET_X0 = 0.30
-        private const val FA_TICKET_X1 = 0.65
-        private const val FA_TICKET_FROM_BOTTOM_TOP = 0.27
-        private const val FA_TICKET_FROM_BOTTOM_BOTTOM = 0.19
+        private const val FA_TICKET_X0 = 0.40
+        private const val FA_TICKET_X1 = 0.62
+        private const val FA_TICKET_FROM_BOTTOM_TOP = 0.325
+        private const val FA_TICKET_FROM_BOTTOM_BOTTOM = 0.235
+        // v7.5: 공격 준비 패널 전체 폴백 박스 (1시간 누적 보상 ~ 공격하기 버튼)
+        private const val FA_PREP_PANEL_X0 = 0.02
+        private const val FA_PREP_PANEL_X1 = 0.98
+        private const val FA_PREP_PANEL_FROM_BOTTOM_TOP = 1.13
+        private const val FA_PREP_PANEL_FROM_BOTTOM_BOTTOM = 0.18
+        // v7.5: 알바 배지 '정찰 완료!' 알약 왼쪽에 붙은 갈색 다이아 중심 = 알약 중심 − 0.085W (실측 1000325890·1000325898)
+        private const val FA_CHAIN_DIAMOND_DX = 0.085
+        private const val FA_CHAIN_WAIT_MS = 1800L
+        // v7.5: 돈 아이콘(초록 지폐 + 금색 동전) 스캔 줄 — 아래에서부터 W 비율 · 4슬롯 가로 밴드 (실측 955×2048)
+        private const val MONEY_BAND_K_TOP = 0.35
+        private const val MONEY_BAND_K_BOTTOM = 0.25
+        private val MONEY_BAND_X0 = doubleArrayOf(0.27, 0.4415, 0.592, 0.744)
+        private val MONEY_BAND_X1 = doubleArrayOf(0.4415, 0.592, 0.744, 0.97)
         // v7.4: 의뢰 지도 "정찰 현황 N/4" 줄 전용 OCR 박스 (955×2048 실측 1000325890 · 1000325898)
         //   글자 bbox px x 14..214 (0.015~0.224W) · y 1782..1815 (아래에서부터 0.279~0.244W)
-        //   → x 0~0.30W(286) · 아래에서부터 k 0.295(1766) ~ 0.228(1830). 위의 '내 점령 포탈' 줄(1716..1750)과 분리.
+        //   → x 0~0.34W(325) · 아래에서부터 k 0.302(1760) ~ 0.221(1837). 위의 '내 점령 포탈' 줄(1729..1749)과 분리.
+        // v7.5: 높이 1.2배 확대(0.067W→0.080W) — 실기기에서 '4' 가 잘려 '정찰 현황 O' 로 읽히던 문제
         private const val FA_SCOUT_X0 = 0.0
-        private const val FA_SCOUT_X1 = 0.30
-        private const val FA_SCOUT_FROM_BOTTOM_TOP = 0.295
-        private const val FA_SCOUT_FROM_BOTTOM_BOTTOM = 0.228
+        private const val FA_SCOUT_X1 = 0.34
+        private const val FA_SCOUT_FROM_BOTTOM_TOP = 0.302
+        private const val FA_SCOUT_FROM_BOTTOM_BOTTOM = 0.221
         // 지도 왼쪽 아래 묶음 (갱신 타이머 + 새로고침/Auto 버튼 + 점령 포탈/정찰 현황)
         private const val FA_MAPUTIL_X0 = 0.0
         private const val FA_MAPUTIL_X1 = 0.42
@@ -520,6 +540,9 @@ class OverlayService : Service() {
 
     private class FaBadge(val cx: Int, val cy: Int, val bitmap: Bitmap?, val kind: Int = CrumbsBotEngine.BADGE_KIND_ATTACK)
 
+    /** v7.5: 돈 아이콘(초록 지폐·금색 동전)을 찾은 슬롯과 탭 좌표 */
+    private class MoneyPoint(val slot: Int, val cx: Int, val cy: Int, val px: Int)
+
     private var fullAutoRunning = false
     private var fullAutoManual = false
     private var fullAutoGen = 0
@@ -527,6 +550,8 @@ class OverlayService : Service() {
     private var faSlot = 0
     private var faCandidates: List<FaBadge> = emptyList()
     private var faScoutQueue: MutableList<Point> = ArrayList()   // v7.4: 알바 연계용 갈색 다이아 '정찰 완료!' 배지 좌표
+    private var faChainTapPoint: Point? = null                  // v7.5: 지금 탭한 알바 배지 중심 (다이아 재탭용)
+    private var faChainTapPhase = 0                              // v7.5: 0=말풍선 중심 탭함 · 1=왼쪽 다이아 탭함
     private var faCandIndex = 0
     private var faHireTaps = 0
     private var faUnlockTaps = 0
@@ -2208,15 +2233,69 @@ class OverlayService : Service() {
     /** 지금 차례의 포탈 슬롯을 탭하고, 팝업이 뜰 때까지 기다렸다가 확인한다. */
     private fun tapCrumbsSlot(gen: Int) {
         if (!isCrumbsActive(gen)) return
+        // v7.5: 내 점령 포탈은 4칸을 차례로 누를 필요가 없다 — 돈 아이콘 1회 탭으로 일괄 수거
+        crumbsSlot = 1
+        val worker = workerHandler
+        if (worker == null) {
+            crumbsTapAtPoint(gen, null)
+            return
+        }
+        worker.post {
+            var found: MoneyPoint? = null
+            var image: Image? = null
+            for (attempt in 0 until 8) {
+                if (!running) break
+                image = try {
+                    imageReader?.acquireLatestImage()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "crumbs money acquire failed", t)
+                    null
+                }
+                if (image != null) break
+                try {
+                    Thread.sleep(100L)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+            val img = image
+            if (img != null) {
+                try {
+                    found = scanMoneySlot(img)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "crumbs money scan failed", t)
+                } finally {
+                    try {
+                        img.close()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            mainHandler.post {
+                if (isCrumbsActive(gen)) crumbsTapAtPoint(gen, found)
+            }
+        }
+    }
+
+    /** v7.5: 돈 아이콘을 찾았으면 그 좌표를, 못 찾았으면 1번 슬롯 중심을 딱 1번 탭한다. */
+    private fun crumbsTapAtPoint(gen: Int, found: MoneyPoint?) {
+        if (!isCrumbsActive(gen)) return
         val w = screenW.toFloat()
         val h = screenH.toFloat()
-        val pt = AutoMoveAccessibilityService.crumbsSlotPoint(crumbsSlot, w, h)
-        val ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+        val ok: Boolean
+        if (found != null) {
+            crumbsSlot = found.slot
+            ok = AutoMoveAccessibilityService.tap(found.cx.toFloat(), found.cy.toFloat())
+            Log.i(TAG, "crumbs tap money icon slot " + found.slot + " (" + found.cx + "," + found.cy + ") px=" + found.px)
+        } else {
+            val pt = AutoMoveAccessibilityService.crumbsSlotPoint(1, w, h)
+            ok = AutoMoveAccessibilityService.tap(pt.x.toFloat(), pt.y.toFloat())
+            Log.i(TAG, "crumbs tap slot 1 (돈 아이콘 미감지 폴백) (" + pt.x + "," + pt.y + ")")
+        }
         if (!ok) {
             finishCrumbs(getString(R.string.crumbs_tap_failed))
             return
         }
-        Log.i(TAG, "crumbs tap slot " + crumbsSlot + " (" + pt.x + "," + pt.y + ")")
         mainHandler.postDelayed({
             if (isCrumbsActive(gen)) captureCrumbsPopup(gen)
         }, CRUMBS_POPUP_SETTLE_MS)
@@ -2356,17 +2435,15 @@ class OverlayService : Service() {
         advanceCrumbsSlot(gen, true)
     }
 
-    /** 다음 슬롯으로 넘어가거나, 4곳을 다 봤으면 요약을 저장하고 끝낸다. */
+    /**
+     * 다음 슬롯으로 넘어가거나, 4곳을 다 봤으면 요약을 저장하고 끝낸다.
+     * v7.5: 돈 아이콘 1회 탭으로 일괄 수거하므로 다음 슬롯 없이 바로 끝낸다.
+     */
     private fun advanceCrumbsSlot(gen: Int, afterClose: Boolean) {
         val delay = if (afterClose) CRUMBS_AFTER_CLOSE_MS else CRUMBS_NEXT_SLOT_MS
         mainHandler.postDelayed({
             if (!isCrumbsActive(gen)) return@postDelayed
-            crumbsSlot++
-            if (crumbsSlot > CRUMBS_MAX_SLOTS) {
-                finishCrumbs(null)
-            } else {
-                tapCrumbsSlot(gen)
-            }
+            finishCrumbs(null)
         }, delay)
     }
 
@@ -2812,7 +2889,9 @@ class OverlayService : Service() {
     private fun faLooksLikeMapHud(text: String): Boolean =
         CrumbsBotEngine.containsAny(
             text, "정찰현황", "갱신가능", "Auto", "가방", "미션",
-            "내점령", "랜드마크", "사무실", "교환소", "의뢰지도"
+            "내점령", "랜드마크", "사무실", "교환소", "의뢰지도",
+            // v7.5: 접힌 오버레이 알약에 제목이 가려도 지역 이름(3급지 여유…)으로 지도임을 안다
+            "급지", "여유"
         )
 
     private fun faIsCloseableScreen(screen: CrumbsBotEngine.Screen): Boolean = when (screen) {
@@ -2850,6 +2929,12 @@ class OverlayService : Service() {
     // ---- ① 의뢰 지도 시작 / 내 포탈 4곳 수거 ----
 
     private fun faOnMapStart(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        // v7.5: 지도로 넘어가는 순간 알바 포스터 등 아르바이트 화면이 열려 있으면 아르바이트 자동화로 이관
+        val ptScreen = PartTimeBotEngine.classifyScreen(text)
+        if (isPartTimeFlowScreen(ptScreen)) {
+            faHandoverToPartTime(gen, ptScreen.name, text)
+            return
+        }
         when (screen) {
             CrumbsBotEngine.Screen.MAP -> {
                 faRetries = 0
@@ -2909,30 +2994,151 @@ class OverlayService : Service() {
         if (!faIsActive(gen)) return
         faSlot = 1
         faRetries = 0
-        faSetStatus("내 포탈 수거 시작")
+        faSetStatus("내 포탈 수거 시작 (돈 아이콘 1회)")
         faTapSlotNow(gen)
     }
 
+    /**
+     * v7.5: 내 점령 포탈은 4칸을 차례로 누를 필요가 없다 — 돈 아이콘 1회 탭으로 일괄 수거.
+     *  · 지도 아래 4슬롯 줄에서 초록 지폐·금색 동전(돈 아이콘) 픽셀이 먼저 보이는 슬롯(보통 1번)의 돈뭉치 중심을 1회 탭
+     *  · 돈 아이콘을 못 찾으면 1번 슬롯 중심을 1회 탭
+     */
     private fun faTapSlotNow(gen: Int) {
         if (!faIsActive(gen)) return
-        if (faSlot > CRUMBS_MAX_SLOTS) {
-            faAfterSlots(gen)
+        val worker = workerHandler
+        if (worker == null) {
+            faTapSlotAt(1, gen, null)
             return
         }
-        val pt = AutoMoveAccessibilityService.crumbsSlotPoint(faSlot, screenW.toFloat(), screenH.toFloat())
-        if (!faTapPoint(pt, gen)) return
-        Log.i(TAG, "full auto: tap slot " + faSlot + " (" + pt.x + "," + pt.y + ")")
+        val w = screenW
+        val h = screenH
+        if (w <= 0 || h <= 0) {
+            faFinish("화면 크기 없음")
+            return
+        }
+        worker.post {
+            var found: MoneyPoint? = null
+            var image: Image? = null
+            for (attempt in 0 until 8) {
+                if (!running) break
+                image = try {
+                    imageReader?.acquireLatestImage()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "fa money acquire failed", t)
+                    null
+                }
+                if (image != null) break
+                try {
+                    Thread.sleep(100L)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+            val img = image
+            if (img != null) {
+                try {
+                    found = scanMoneySlot(img)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "fa money scan failed", t)
+                } finally {
+                    try {
+                        img.close()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            mainHandler.post {
+                if (!faIsActive(gen)) return@post
+                val m = found
+                if (m != null) {
+                    faTapSlotAt(m.slot, gen, m)
+                } else {
+                    faTapSlotAt(1, gen, null)
+                }
+            }
+        }
+    }
+
+    /** v7.5: 돈 아이콘 좌표(또는 1번 슬롯)를 딱 1번 탭하고 수거 결과(SLOT_AFTER_TAP)를 본다. */
+    private fun faTapSlotAt(slot: Int, gen: Int, found: MoneyPoint?) {
+        if (!faIsActive(gen)) return
+        faSlot = slot
+        if (found != null) {
+            Log.i(TAG, "full auto: tap money icon slot " + found.slot + " (" + found.cx + "," + found.cy + ") px=" + found.px)
+            diag("FA", "돈 아이콘 1회 탭: 슬롯 " + found.slot + " (" + found.cx + "," + found.cy + ") · 픽셀 " + found.px + " → 일괄 수거")
+            if (!AutoMoveAccessibilityService.tap(found.cx.toFloat(), found.cy.toFloat())) {
+                faFinish(getString(R.string.crumbs_tap_failed))
+                return
+            }
+        } else {
+            val pt = AutoMoveAccessibilityService.crumbsSlotPoint(slot, screenW.toFloat(), screenH.toFloat())
+            if (!faTapPoint(pt, gen)) return
+            Log.i(TAG, "full auto: tap slot " + slot + " (돈 아이콘 미감지 폴백) (" + pt.x + "," + pt.y + ")")
+            diag("FA", "돈 아이콘 미감지 → " + slot + "번 슬롯 1회 탭 (" + pt.x.toInt() + "," + pt.y.toInt() + ")")
+        }
         faFullProbe(gen, FA_AFTER_TAP_MS, FaState.SLOT_AFTER_TAP)
     }
 
+    /** v7.5: 슬롯 1곳(돈 아이콘) 처리 후 다른 슬롯으로 넘기지 않고 바로 수거 완료 → 갱신/정찰 확인으로 간다. */
     private fun faNextSlot(gen: Int, delayMs: Long) {
         if (!faIsActive(gen)) return
-        faSlot++
         faRetries = 0
-        faPost(gen, delayMs) { faTapSlotNow(gen) }
+        faPost(gen, delayMs) { faAfterSlots(gen) }
     }
 
-    /** X 를 눌러 팝업/패널을 닫은 뒤, 정말 지도로 돌아왔는지 확인하고 다음 슬롯으로 간다. */
+    /**
+     * v7.5: 지도 아래 내 포탈 4슬롯 줄(k = H − 0.35W .. H − 0.25W)에서
+     * 돈 아이콘(초록 지폐 + 금색 동전) 픽셀이 먼저 보이는 슬롯을 찾는다 (작업 스레드).
+     *  - 실기기 955×2048 실측(1000325890 · 1000325898): 지폐·동전 픽셀 886 / 89개 — 1번 슬롯 위 돈뭉치
+     *  - 어느 슬롯도 기준(moneyMinPixels) 미만이면 null → 호출 쪽이 1번 슬롯으로 폴백
+     */
+    private fun scanMoneySlot(image: Image): MoneyPoint? {
+        val w = image.width
+        val h = image.height
+        if (w <= 0 || h <= 0) return null
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        if (pixelStride != 4) return null
+        val limit = buffer.limit()
+        val y0 = (h - MONEY_BAND_K_TOP * w).toInt().coerceIn(0, h - 1)
+        val y1 = (h - MONEY_BAND_K_BOTTOM * w).toInt().coerceIn(y0 + 1, h)
+        val minPx = CrumbsBotEngine.moneyMinPixels(w)
+        for (i in 0 until 4) {
+            val x0 = (MONEY_BAND_X0[i] * w).toInt().coerceIn(0, w - 1)
+            val x1 = (MONEY_BAND_X1[i] * w).toInt().coerceIn(x0 + 1, w)
+            var count = 0
+            var sumX = 0L
+            var sumY = 0L
+            var y = y0
+            while (y < y1) {
+                val row = y * rowStride
+                var x = x0
+                while (x < x1) {
+                    val idx = row + x * 4
+                    if (idx + 3 < limit) {
+                        val r = buffer.get(idx).toInt() and 0xFF
+                        val g = buffer.get(idx + 1).toInt() and 0xFF
+                        val b = buffer.get(idx + 2).toInt() and 0xFF
+                        if (CrumbsBotEngine.isMoneyBankPixel(r, g, b) || CrumbsBotEngine.isMoneyGoldPixel(r, g, b)) {
+                            count++
+                            sumX += x
+                            sumY += y
+                        }
+                    }
+                    x++
+                }
+                y++
+            }
+            if (count >= minPx) {
+                return MoneyPoint(i + 1, (sumX / count).toInt(), (sumY / count).toInt(), count)
+            }
+        }
+        return null
+    }
+
+    /** X 를 눌러 팝업/패널을 닫은 뒤, 정말 지도로 돌아왔는지 확인하고 수거 완료로 간다. */
     private fun faCloseXThenNextSlot(gen: Int) {
         val pt = AutoMoveAccessibilityService.crumbsClosePoint(screenW.toFloat(), screenH.toFloat())
         if (!faTapPoint(pt, gen)) return
@@ -3380,6 +3586,12 @@ class OverlayService : Service() {
     }
 
     private fun faOnAttackScan(gen: Int, text: String, screen: CrumbsBotEngine.Screen) {
+        // v7.5: 알바 화면(POSTER 등)이 백지처럼 잡혔으면 아르바이트 자동화로 넘긴다
+        val ptScreen = PartTimeBotEngine.classifyScreen(text)
+        if (isPartTimeFlowScreen(ptScreen)) {
+            faHandoverToPartTime(gen, ptScreen.name, text)
+            return
+        }
         when (screen) {
             CrumbsBotEngine.Screen.MAP -> {
                 faRetries = 0
@@ -3871,6 +4083,10 @@ class OverlayService : Service() {
     }
 
     // ---- 공격 준비 패널 읽기 (안내줄 → 상대 투력 → 내 투력 → 공격 횟수) ----
+    // v7.5: 실기기 로그(`누적=? 나=290M 240K 상대=? 티켓=?`) 대응
+    //   · 박스를 실측 위치로 좁히고 모두 2배 확대 OCR
+    //   · 한 항목이라도 못 읽으면 PREP 패널 전체 OCR 폴백(faPrepReadPanelRaw)
+    //   · 박스별·전체 원본 글자를 `raw prep …` 진단 로그로 남긴다
 
     private fun faPrepReadInfo(gen: Int) {
         if (!faIsActive(gen)) return
@@ -3878,10 +4094,11 @@ class OverlayService : Service() {
         faEnemyPower = null
         faMyPower = null
         faTickets = null
-        val r = faRect(FA_INFO_X0, FA_INFO_FROM_BOTTOM_TOP, FA_INFO_X1, FA_INFO_FROM_BOTTOM_BOTTOM)
-        faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 1) { text ->
+        val r = faRect(FA_HOURS_X0, FA_HOURS_FROM_BOTTOM_TOP, FA_HOURS_X1, FA_HOURS_FROM_BOTTOM_BOTTOM)
+        faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 2) { text ->
             if (!faIsActive(gen)) return@faProbeRegion
             faHours = CrumbsBotEngine.parseAccumulatedHours(text)
+            diag("FA", "raw prep hours: " + CrumbsBotEngine.sanitizeDiagSnippet(text, 36) + " → 누적=" + (faHours?.let { CrumbsBotEngine.formatHours(it) } ?: "?"))
             faPrepReadEnemy(gen)
         }
     }
@@ -3892,6 +4109,7 @@ class OverlayService : Service() {
         faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 2) { text ->
             if (!faIsActive(gen)) return@faProbeRegion
             faEnemyPower = CrumbsBotEngine.parsePower(text)
+            diag("FA", "raw prep enemy: " + CrumbsBotEngine.sanitizeDiagSnippet(text, 36) + " → 상대=" + faFormatPower(faEnemyPower))
             faPrepReadMy(gen)
         }
     }
@@ -3902,6 +4120,7 @@ class OverlayService : Service() {
         faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 2) { text ->
             if (!faIsActive(gen)) return@faProbeRegion
             faMyPower = CrumbsBotEngine.parsePower(text)
+            diag("FA", "raw prep my: " + CrumbsBotEngine.sanitizeDiagSnippet(text, 36) + " → 나=" + faFormatPower(faMyPower))
             faPrepReadTicket(gen)
         }
     }
@@ -3912,6 +4131,37 @@ class OverlayService : Service() {
         faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 2) { text ->
             if (!faIsActive(gen)) return@faProbeRegion
             faTickets = CrumbsBotEngine.parseTickets(text)
+            diag("FA", "raw prep ticket: " + CrumbsBotEngine.sanitizeDiagSnippet(text, 36) + " → 티켓=" + (faTickets ?: "?"))
+            val missing = faHours == null || faEnemyPower == null || faMyPower == null
+            if (missing) {
+                faPrepReadPanelRaw(gen)
+            } else {
+                faPrepDecide(gen)
+            }
+        }
+    }
+
+    /**
+     * v7.5: 일부 항목을 못 읽었을 때 공격 준비 패널 전체를 한 번 더 OCR 해서 빈 항목만 채운다.
+     *  - 투력은 읽기 순서(상대 줄 → 내 줄)로 구분한다 (parsePrepPanel)
+     */
+    private fun faPrepReadPanelRaw(gen: Int) {
+        if (!faIsActive(gen)) return
+        val r = faRect(FA_PREP_PANEL_X0, FA_PREP_PANEL_FROM_BOTTOM_TOP, FA_PREP_PANEL_X1, FA_PREP_PANEL_FROM_BOTTOM_BOTTOM)
+        faProbeRegion(gen, 0, r[0], r[1], r[2], r[3], 1) { text ->
+            if (!faIsActive(gen)) return@faProbeRegion
+            val info = CrumbsBotEngine.parsePrepPanel(text)
+            faHours = faHours ?: info.hours
+            faEnemyPower = faEnemyPower ?: info.enemyPower
+            faMyPower = faMyPower ?: info.myPower
+            faTickets = faTickets ?: info.tickets
+            diag(
+                "FA",
+                "raw prep panel: " + CrumbsBotEngine.sanitizeDiagSnippet(text, 90) +
+                    " → 누적=" + (faHours?.let { CrumbsBotEngine.formatHours(it) } ?: "?") +
+                    " 상대=" + faFormatPower(faEnemyPower) + " 나=" + faFormatPower(faMyPower) +
+                    " 티켓=" + (faTickets ?: "?")
+            )
             faPrepDecide(gen)
         }
     }
@@ -3928,11 +4178,16 @@ class OverlayService : Service() {
         val mine = faMyPower
         val tickets = faTickets
         val strongHours = Prefs.crumbsStrongHours(prefs)
+        val autoHire = Prefs.isCrumbsAutoHireEnabled(prefs)
+        val decision = CrumbsBotEngine.decidePrep(
+            CrumbsBotEngine.PrepInfo(hours, enemy, mine, tickets), strongHours, autoHire
+        )
         diag(
             "FA",
             "공격 판단: 누적=" + (hours?.let { CrumbsBotEngine.formatHours(it) } ?: "?") +
                 " 나=" + faFormatPower(mine) + " 상대=" + faFormatPower(enemy) +
-                " 티켓=" + (tickets ?: "?") + " 기준=" + strongHours + "시간"
+                " 티켓=" + (tickets ?: "?") + " 기준=" + strongHours + "시간 → " + decision.action +
+                (if (decision.hire) " · 곰젤리 최대 고용" else "")
         )
         if (tickets != null && tickets <= 0) {
             faAttackPausedUntil = System.currentTimeMillis() + FA_ATTACK_PAUSE_MS
@@ -3957,7 +4212,7 @@ class OverlayService : Service() {
             "공격 결정! (나 " + faFormatPower(mine) + " vs 상대 " + faFormatPower(enemy) +
                 " · " + CrumbsBotEngine.formatHours(hours) + " 누적)"
         )
-        if (Prefs.isCrumbsAutoHireEnabled(prefs)) {
+        if (decision.hire) {
             faHireOpen(gen)
         } else {
             faTapAttack(gen)
@@ -4615,10 +4870,12 @@ class OverlayService : Service() {
                 faFinish(getString(R.string.crumbs_tap_failed))
                 return
             }
+            faChainTapPoint = pt
+            faChainTapPhase = 0
             faRetries = 0
             faSetStatus("아르바이트 정찰 완료 배지 탭 (" + pt.x + "," + pt.y + ")")
-            diag("FA", "연계: 알바 배지 탭 (" + pt.x + "," + pt.y + ") · 남은 후보 " + faScoutQueue.size)
-            faFullProbe(gen, FA_AFTER_TAP_MS, FaState.CHAIN_TAP_WAIT)
+            diag("FA", "연계: 알바 배지 탭 (말풍선 중심 " + pt.x + "," + pt.y + ") · 남은 후보 " + faScoutQueue.size + " · " + FA_CHAIN_WAIT_MS + "ms 대기")
+            faFullProbe(gen, FA_CHAIN_WAIT_MS, FaState.CHAIN_TAP_WAIT)
             return
         }
         faFinish("공격 가능한 포탈 없음 · 아르바이트 없음 · 대기")
@@ -4640,12 +4897,28 @@ class OverlayService : Service() {
                 faUnlockStart(gen)
             }
             screen == CrumbsBotEngine.Screen.MAP || faLooksLikeMapHud(text) -> {
-                faRetries = 0
-                faPost(gen, 150) { faChainTapScout(gen) }
+                val pt = faChainTapPoint
+                if (faChainTapPhase == 0 && pt != null) {
+                    // v7.5: 말풍선 중심을 1.8초 봐도 안 열리면 왼쪽에 붙은 갈색 다이아를 한 번 더 탭한다
+                    faChainTapPhase = 1
+                    val dx = (FA_CHAIN_DIAMOND_DX * screenW).toInt()
+                    val ok = AutoMoveAccessibilityService.tap((pt.x - dx).toFloat(), pt.y.toFloat())
+                    if (!ok) {
+                        faFinish(getString(R.string.crumbs_tap_failed))
+                        return
+                    }
+                    faRetries = 0
+                    faSetStatus("아르바이트 정찰 완료 배지(다이아) 탭")
+                    diag("FA", "연계: 알바 배지 왼쪽 갈색 다이아 탭 (" + (pt.x - dx) + "," + pt.y + ") · " + FA_CHAIN_WAIT_MS + "ms 대기")
+                    faFullProbe(gen, FA_CHAIN_WAIT_MS, FaState.CHAIN_TAP_WAIT)
+                } else {
+                    faRetries = 0
+                    faPost(gen, 150) { faChainTapScout(gen) }
+                }
             }
-            faRetries < 2 -> {
+            faRetries < 1 -> {
                 faRetries++
-                faFullProbe(gen, 600, FaState.CHAIN_TAP_WAIT)
+                faFullProbe(gen, FA_CHAIN_WAIT_MS, FaState.CHAIN_TAP_WAIT)
             }
             else -> {
                 faRetries = 0

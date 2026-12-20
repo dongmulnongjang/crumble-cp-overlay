@@ -268,6 +268,54 @@ fun main() {
     t("badgeKind v7.4: 높이 44(0.046W 초과) 작은 배지 → -1", E.badgeKind(48, 44, 955, 0.5, 0.05) == -1)
 
 
+    // ---- 13. v7.5 정찰 현황 '/' 빠진 패턴 · PREP 패널 전체 읽기 · 돈 아이콘 픽셀 ----
+    t("scout v7.5: '정찰 현황 O4' ('/' 빠짐) → 0", E.parseScoutCount("정찰 현황 O4") == 0)
+    t("scout v7.5: '정찰 현황 04' · 'I4' → 0 · 1", E.parseScoutCount("정찰 현황 04") == 0 && E.parseScoutCount("정찰 현황 I4") == 1)
+    t("scout v7.5: '정찰 현황 14' · '24' · '34' · '44' → 1 · 2 · 3 · 4",
+        E.parseScoutCount("정찰 현황 14") == 1 && E.parseScoutCount("정찰 현황 24") == 2 &&
+            E.parseScoutCount("정찰 현황 34") == 3 && E.parseScoutCount("정찰 현황 44") == 4)
+    t("scout v7.5: 실기기 로그 '19분 53초 후 갱신 가능 QAuto 정찰 현황 O4 0…' → 0",
+        E.parseScoutCount("19분 53초 후 갱신 가능 QAuto 정찰 현황 O4 0…") == 0)
+    t("scout v7.5: '정찰 현황 O' ('4' 잘림) → 0/4 로 추정", E.parseScoutCount("정찰 현황 O") == 0)
+    t("scout v7.5: (?<!\\d) 가드 — '정찰 현황 49' · '정찰 현황 12' → null",
+        E.parseScoutCount("정찰 현황 49") == null && E.parseScoutCount("정찰 현황 12") == null)
+    t("scout v7.5: '정찰 완료! 1시간 15분 46초 후 갱신 가능' 은 여전히 null (단독 숫자 오인 없음)",
+        E.parseScoutCount("정찰 완료! 1시간 15분 46초 후 갱신 가능") == null)
+    t("parseAccumulatedHours v7.5: '4시간 20분 누적 보상' → 4.33시간", near(E.parseAccumulatedHours("4시간 20분 누적 보상"), 4.0 + 20.0 / 60.0, 1e-6))
+    t("parseAccumulatedHours v7.5: '누적 0시간' → 0", near(E.parseAccumulatedHours("누적 0시간"), 0.0))
+    val prepFull = "공격 성공 보상 93 520\n정령 획득 확률! +18\n3급지 여유로운 소도시\n남은 보상량 79%\n" +
+        "1시간 누적 보상 112 618 183 19 137\nST4RK\n별의 가능성을 넘어선\n적닉네임\n101.02M\n882\n50/50\nLv.45\n" +
+        "프리셋 1\n동물농장\n친구는 많을수록 좋은\n내닉네임\n289.19M\n2,000\nx50\nLv.45\n공격하기\n8/10\n편성하기"
+    val pi = E.parsePrepPanel(prepFull)
+    t("parsePrepPanel v7.5: 누적 1시간 · 상대 101.02M · 나 289.19M · 티켓 8",
+        near(pi.hours, 1.0) && near(pi.enemyPower, 101.02e6) && near(pi.myPower, 289.19e6) && pi.tickets == 8)
+    t("parsePrepPanel v7.5: 50/50 을 건너뛰고 8/10 을 티켓으로", E.parseTickets("50/50\n8/10") == 8 && E.parseTickets("50/50") == null)
+    val d1 = E.decidePrep(pi, 4, true)
+    t("decidePrep v7.5: 상대 101.02M <= 나 289.19M · 1시간 · 자동고용 ON → ATTACK + 곰젤리 최대 고용",
+        d1.action == CrumbsBotEngine.PrepAction.ATTACK && d1.hire)
+    val d2 = E.decidePrep(CrumbsBotEngine.PrepInfo(4.0, 500e6, 289.19e6, 8), 4, true)
+    t("decidePrep v7.5: 상대 500M > 나 289.19M 이지만 누적 4시간 >= 기준 4시간 → ATTACK + 고용",
+        d2.action == CrumbsBotEngine.PrepAction.ATTACK && d2.hire)
+    t("decidePrep v7.5: 누적 3.9시간 < 4시간 && 상대가 셈 → SKIP",
+        E.decidePrep(CrumbsBotEngine.PrepInfo(3.9, 500e6, 289.19e6, 8), 4, true).action == CrumbsBotEngine.PrepAction.SKIP)
+    t("decidePrep v7.5: 누적 없음(null) → NO_HOURS · 티켓 0 → NO_TICKET",
+        E.decidePrep(CrumbsBotEngine.PrepInfo(null, 101.02e6, 289.19e6, 8), 4, true).action == CrumbsBotEngine.PrepAction.NO_HOURS &&
+            E.decidePrep(CrumbsBotEngine.PrepInfo(4.0, 101.02e6, 289.19e6, 0), 4, true).action == CrumbsBotEngine.PrepAction.NO_TICKET)
+    t("decidePrep v7.5: 자동고용 OFF → ATTACK + hire=false",
+        !E.decidePrep(pi, 4, false).hire && E.decidePrep(pi, 4, false).action == CrumbsBotEngine.PrepAction.ATTACK)
+    t("money v7.5: 지폐 픽셀 — 5890 (97,156,91) · 5898 (101,178,147) true / 'Lv.16' (239,232,46) · 병아리 (250,224,119) false",
+        E.isMoneyBankPixel(97, 156, 91) && E.isMoneyBankPixel(101, 178, 147) &&
+            !E.isMoneyBankPixel(239, 232, 46) && !E.isMoneyBankPixel(250, 224, 119))
+    t("money v7.5: 동전 픽셀 — (235,197,77) · (246,208,43) true / 병아리 (250,235,120) false",
+        E.isMoneyGoldPixel(235, 197, 77) && E.isMoneyGoldPixel(246, 208, 43) && !E.isMoneyGoldPixel(250, 235, 120))
+    t("money v7.5: 최소 픽셀 — 955W 60 · 1440W 136 · 0 60",
+        E.moneyMinPixels(955) == 60 && E.moneyMinPixels(1440) == 136 && E.moneyMinPixels(0) == 60)
+    t("classify v7.5: '3급지 여유…' 만 있어도 의뢰 지도 → MAP",
+        E.classifyScreen("3급지 여유즈고 96\nAuto\n가방") == CrumbsBotEngine.Screen.MAP)
+    t("classify v7.5: '3급지 여유…' + 공격하기 → 여전히 PREP (지도보다 패널 우선)",
+        E.classifyScreen("3급지 여유로운 소도시\n공격 성공 보상\n1시간 누적 보상\n101.02M\n289.19M\n공격하기 8/10") == CrumbsBotEngine.Screen.PREP)
+
+
     println()
     println("CrumbsBotEngine tests: passed=$passed failed=$failed")
     if (failed > 0) System.exit(1)

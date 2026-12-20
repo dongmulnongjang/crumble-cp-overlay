@@ -233,6 +233,17 @@ fun main() {
     t("planSelect v7.2: 1000325867 두 요건 → row 0 방어 2명",
         p72.kind == PartTimeBotEngine.PlanKind.PICK_FOR_ROW && p72.rowIndex == 0 && p72.need == 2 && p72.requirement?.category == PartTimeBotEngine.Category.ROLE)
 
+    // ---- 9. v7.5 아르바이트 모집 포스터 OCR 변형 · 지도 지역 이름 ----
+    t("classify v7.5: 실기기 로그 '1 의로 L용 아르바이트 모집 한정판 굿즈' → POSTER",
+        E.classifyScreen("1 의로 L용 아르바이트 모집 한정판 굿즈 …") == PartTimeBotEngine.Screen.POSTER)
+    t("classify v7.5: '한정판 굿즈' + 모집 → POSTER · '의로 L용' 만 있어도 POSTER",
+        E.classifyScreen("한정판 굿즈\n모집") == PartTimeBotEngine.Screen.POSTER &&
+            E.classifyScreen("의로 L용") == PartTimeBotEngine.Screen.POSTER)
+    t("classify v7.5: '3급지 여유…' + Auto → MAP",
+        E.classifyScreen("3급지 여유로운 소도시\nAuto\n가방") == PartTimeBotEngine.Screen.MAP)
+    t("classify v7.5: 포스터가 먼저 — 지도 글자가 섞여도 POSTER",
+        E.classifyScreen("3급지 여유로운 소도시\n아르바이트 모집 한정판 굿즈") == PartTimeBotEngine.Screen.POSTER)
+
 
     println()
     println("PartTimeBotEngine tests: passed=$passed failed=$failed")

@@ -466,6 +466,39 @@
 
 ---
 
+## 3-13. v7.5 — 실기기 로그(12:52~13:01)로 고친 4곳 (돈 아이콘 1회 일괄 수거 · 공격 준비 패널 · 정찰 현황 · 알바 배지 탭)
+
+실기기(S23 Ultra) `[FA]` 진단 로그를 그대로 따라가 고쳤어요.
+
+- **① 내 점령 포탈 수거 — 4칸 반복 금지 → 돈 아이콘 1회 일괄 수거**
+  - 이미 쟁탈한 내 땅은 한 칸씩 누를 필요가 없어요. 내 포탈 위에 뜬 **돈 모양 아이콘(초록 지폐 + 금색 동전)을 딱 1번** 누르면 보상이 한꺼번에 받아져요. (v7.4 는 슬롯 4곳을 차례로 누르며 15~20초를 쓰고 엉뚱한 슬롯까지 눌렀어요.)
+  - 지도 아래 4슬롯 줄(`k = H − 0.35W .. H − 0.25W`)의 픽셀에서 돈 아이콘을 먼저 찾아 **그 돈뭉치 중심을 1회 탭**하고, 못 찾으면 **1번 슬롯을 1회 탭**해요. 돈 아이콘은 955×2048 실측 `1000325890`·`1000325898` 에서 1번 슬롯 위 돈뭉치(지폐 RGB·동전)로 확인했어요.
+  - 탭 뒤에는 ① `채굴 성공!` 팝업이면 `X` 닫기 ② `포탈 상세 패널`이면 `보상 받기` → `↩` 닫기 ③ 봉인 포탈이면 봉인 해제 — 만 하고 **바로 수거 완료 → 갱신/정찰 확인 → 공격 스캔**으로 넘어가요. 단독 `쟁탈전 수거`(v3)도 1회 탭 후 바로 끝나요.
+  - 진단 로그: `돈 아이콘 1회 탭: 슬롯 N (x,y) · 픽셀 …` / `돈 아이콘 미감지 → 1번 슬롯 1회 탭`
+- **② 공격 준비(PREP) 패널 `누적=?` · `상대=?` · `티켓=?` 수정**
+  - 실측 프레임(`1000325736` 596×1280 t=3.5s) 기준으로 박스를 다시 재서 좁혔어요 — `1시간 누적 보상` x 0.60~0.97W · 아래 1.11~0.985W / 상대 투력 `101.02M` x 0.02~0.47W · 아래 0.83~0.76W / 내 투력 `289.19M` x 0.02~0.47W · 아래 0.46~0.395W / `공격하기`·`8/10` x 0.40~0.62W · 아래 0.325~0.235W (v7.4 이전 티켓 박스는 아래 0.27~0.19W 라 `8/10` 위쪽이 잘렸어요). 모두 **2배 확대 OCR** 로 읽어요.
+  - 한 항목이라도 못 읽으면 **공격 준비 패널 전체를 한 번 더 OCR**(`x 0.02~0.98W · 아래 1.13~0.18W`)해서 빈 항목만 채워요. 투력은 읽기 순서(상대 줄 → 내 줄)로 구분하고, `50/50` 같은 큰 분모는 건너뛰고 `8/10` 만 티켓으로 읽어요.
+  - 원본 글자를 `raw prep hours / enemy / my / ticket / panel: …` **진단 로그**로 남겨서, 다음에 또 못 읽으면 로그 한 줄로 바로 알 수 있어요.
+  - `누적 시간 4시간 이상` 이거나 `상대 ≤ 나` 이면 **곰젤리 최대 고용 → 공격하기** 로 정상 진행해요 (`decidePrep` 단위 테스트).
+- **③ 정찰 현황 `0/4` 파싱 보강**
+  - `/` 가 빠진 `정찰 현황 O4 · 04 · I4 · 14 · 24 · 34 · 44` 와 `4` 가 잘린 `정찰 현황 O` 까지 읽어요(`O·Q·D → 0`, `I·l·| → 1`, `(?<!\d)` 가드). `내 점령 포탈 4/4` 나 `정찰 완료! 1시간…` 같은 글자는 여전히 0 으로 오인하지 않아요.
+  - `정찰 현황 N/4` 전용 OCR 박스를 **높이 1.2배** 로 넓혀(`0~0.34W · 아래 0.302~0.221W`, 태블릿 `0.270~0.199`) `0/4 ⓘ` 가 잘리지 않게 했어요.
+  - `auto=true && scout < 4 && !tried` 이면 `Auto` 탭 → `아르바이트 정찰 일괄 보내기` 가 정상 실행돼요.
+- **④ 아르바이트 배지 탭 → `아르바이트 모집` 진입 성공률 개선**
+  - `정찰 완료!` 말풍선을 탭한 뒤 **1.8초** 기다리고, 아직 지도면 말풍선 왼쪽에 붙은 **갈색 다이아 중심(알약 중심 − 0.085W)** 을 한 번 더 탭해 1.8초 더 기다려요. 그래도 안 열리면 다음 후보로 넘어가요.
+  - `PartTimeBotEngine.classifyScreen` 이 로그에 실제로 찍힌 **`한정판 굿즈`, `의로 L용`, `아르바이트 모집`, `한정판`** 같은 OCR 변형도 `POSTER` 로 받아들여 바로 아르바이트 자동화로 이관해요.
+  - 접힌 오버레이 알약(`이면 2단 · CP 인식 중…`)이 지도 제목을 가려도 **`3급지` · `여유` · `의뢰 지도` · `내 점령` · `정찰 현황` · `갱신 가능`** 글자로 넉넉히 의뢰 지도(`MAP`)로 판별하고, 알바 화면이 열려 있으면 `MAP_START`·`ATTACK_SCAN` 에서도 바로 아르바이트로 이관해요.
+
+### 어떻게 동작하나요?
+- `CrumbsBotEngine`: `parseScoutCount` (`/` 빠진 패턴·단독 `O` → 0) · `parseAccumulatedHours` (`N시간 M분 누적`) · `parseTickets` (`50/50` 건너뜀) · `parsePrepPanel` / `PrepInfo` / `decidePrep` / `PrepAction` · `isMoneyBankPixel` / `isMoneyGoldPixel` / `moneyMinPixels` · `classifyScreen` (`급지`·`여유` 우선 MAP)
+- `PartTimeBotEngine.classifyScreen`: `한정판굿즈` · `한정판+모집` · `의로L용` → `POSTER`, `급지`·`여유` → `MAP`
+- `OverlayService`: `faTapSlotNow` / `faTapSlotAt` / `scanMoneySlot` / `MoneyPoint` (1회 탭) · `faPrepReadPanelRaw` · `FA_HOURS_*` / `FA_PREP_PANEL_*` / `FA_CHAIN_DIAMOND_DX` / `FA_CHAIN_WAIT_MS` / `MONEY_BAND_*` · `faChainTapScout` / `faOnChainTapWait` (1.8초×2 + 왼쪽 다이아) · `faOnMapStart`/`faOnAttackScan` 아르바이트 이관
+- `ScreenProfile`: `CRUMBS_SCOUT_*` 0.270 / 0.199
+- 단위 테스트 25개 추가 (`CrumbsBotEngineTest` 21 · `PartTimeBotEngineTest` 4)
+
+
+---
+
 ## 4. 잘 안 될 때
 
 | 증상 | 해결 |
@@ -562,6 +595,7 @@
   - 탭 좌표(W 기준, 아래 기준 y = H − k·W): 도전하기! (0.496W, 0.267W) · 결과 X (0.496W, 0.0712W = `SW_CLOSE` 와 같은 자리; 태블릿은 `TabletGeometry.closeX` 0.496W·0.065W)
   - 실측(종료 구간 4fps 320×687 `e_03`~`e_06` · 로비 420×902 `f_01`/`e_10`): 도전하기! 주황 버튼 중심 (0.4964W, 아래 0.2667W), 크기 0.302×0.105W / 결과 X 버튼 x 137..180px(0.428..0.566W) · y 646..686, 노란 X 중심 아래 0.044~0.079W → 0.0712W 탭이 버튼 안 / OCR 박스는 기존 전체 판별(FA_PROBE 0.02~0.98W · 0.05W~아래 0.025W)이 제목·부제·버튼·BATTLE OVER! 를 모두 덮음
   - 카드 구성: `cardGuildRaid` — `switchGuildRaidAuto` + `tvGuildRaidStatus`(최근 상태 · 완료 횟수) + `btnGuildRaidStop` + 시작 위치 안내(입장 화면 / BATTLE OVER! 화면) · 오버레이 `토벌전: ON/OFF` + `최근 토벌전: ...`
+- v7.5 일괄수거·PREP·정찰·알바 완전수정: `CrumbsBotEngine.parseScoutCount`(`/` 빠진 `O4`·`04`·`I4`·`14`~`44`, 단독 `O` → 0 · `(?<!\d)` 가드) · `parseAccumulatedHours`(`N시간 M분 누적`) · `parseTickets`(`50/50` 건너뜀) · `parsePrepPanel`/`PrepInfo`/`decidePrep`/`PrepAction` · `isMoneyBankPixel`/`isMoneyGoldPixel`/`moneyMinPixels` · `classifyScreen` 급지·여유 MAP · `PartTimeBotEngine` POSTER `한정판굿즈`·`의로L용` · `OverlayService` `faTapSlotAt`/`scanMoneySlot`/`MoneyPoint` (돈 아이콘 1회 탭) · `FA_HOURS_*`(x 0.60~0.97W · 아래 1.11~0.985W) · `FA_ENEMY_*`(0.83~0.76) · `FA_MY_*`(0.46~0.395) · `FA_TICKET_*`(0.325~0.235) · `FA_PREP_PANEL_*`(1.13~0.18) · `FA_SCOUT_*`(0~0.34W · 0.302~0.221) · `FA_CHAIN_DIAMOND_DX 0.085` · `FA_CHAIN_WAIT_MS 1800` · `MONEY_BAND_*`(0.35~0.25W) · `raw prep …` 진단 로그 — `verify.py` 18장(v7.5) 블록 + Kotlin 단위 테스트 25개 추가(`run_engine_tests.sh`)
 - 기기 화면 비율 프로필 (v7): `ScreenProfile.kt` (순수 Kotlin) — `ScreenProfile.resolve(선택, w, h)` (긴 변/짧은 변 < 1.85 → 태블릿) · `TabletGeometry` (갤탭 S7 FE 1280×2048 실측 상수 · 탭 · OCR 박스) — `verify.py` 13장(v7) 블록 + Kotlin 단위 테스트 `app/src/test/java/.../ScreenProfileTest.kt`(55개, `scratch/crumble-overlay/run_engine_tests.sh`)
   - `Prefs.KEY_DEVICE_PROFILE`(기본 `"auto"`, `"auto"|"phone"|"tablet_10_16"`), 메인 화면 **기기 화면 비율** 카드(Spinner `spDeviceProfile` + `tvDeviceProfileInfo`)
   - `AutoMoveAccessibilityService.setActiveProfile(...)` 로 프로필을 넘기면 좌표 함수들이 폰(v1~v6 그대로)/태블릿(실측) 분기. `OverlayService` 는 화면 크기 확정 · 설정 변경 때마다 프로필을 다시 맞춤

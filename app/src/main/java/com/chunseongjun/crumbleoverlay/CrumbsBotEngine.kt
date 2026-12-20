@@ -87,13 +87,20 @@ object CrumbsBotEngine {
         //   의뢰 지도임을 알아본다. (다른 화면 표식은 위에서 모두 먼저 걸러진 뒤에 온다)
         val mapHud = flat.contains("내점령") || flat.contains("정찰현황") || flat.contains("랜드마크") ||
             flat.contains("사무실") || flat.contains("교환소") || flat.contains("갱신가능") ||
-            flat.contains("정찰완료") || flat.contains("공격가능")
+            flat.contains("정찰완료") || flat.contains("공격가능") ||
+            // v7.5: 상단 제목이 접힌 오버레이 알약('이면 2단 · CP 인식 중…')에 가려도
+            //   지역 이름('3급지 여유로운 소도시') 글자로 넉넉히 의뢰 지도임을 알아본다
+            flat.contains("급지") || flat.contains("여유")
         if (flat.contains("부스러기") && (flat.contains("의뢰지도") || flat.contains("쟁탈전"))) {
             return Screen.MAP
         }
         if (flat.contains("쟁탈전") && mapHud) return Screen.MAP
         if (flat.contains("의뢰지도") && mapHud) return Screen.MAP
         if (flat.contains("내점령포탈") && flat.contains("정찰현황")) return Screen.MAP
+        // v7.5: 상단 제목이 접힌 오버레이 알약('이면 2단 · CP 인식 중…')에 가려도
+        //   지역 이름(3급지/여유) · 갱신 가능 · 내 점령 · 정찰 현황 글자만으로 의뢰 지도임을 넉넉히 알아본다
+        if (flat.contains("급지") || flat.contains("여유") || flat.contains("갱신가능") ||
+            flat.contains("내점령") || flat.contains("정찰현황")) return Screen.MAP
         return Screen.OTHER
     }
 
@@ -136,6 +143,17 @@ object CrumbsBotEngine {
     /** "1시간 누적 보상" → 1.0 (시간). "30분 누적"은 0.5. 시간 글자가 없으면 null (= 공격 안 함) */
     fun parseAccumulatedHours(text: String): Double? {
         val flat = flatten(text).uppercase(Locale.ROOT)
+        // v7.5: "4시간 20분 누적" 처럼 분까지 붙은 표기 → 4.33시간
+        Regex("(\\d{1,2})시간(\\d{1,2})분누적").find(flat)?.let { hm ->
+            val h = hm.groupValues[1].toDoubleOrNull()
+            val mm = hm.groupValues[2].toDoubleOrNull()
+            if (h != null && mm != null) return h + mm / 60.0
+        }
+        Regex("누적[^0-9]{0,4}(\\d{1,2})시간(\\d{1,2})분").find(flat)?.let { hm ->
+            val h = hm.groupValues[1].toDoubleOrNull()
+            val mm = hm.groupValues[2].toDoubleOrNull()
+            if (h != null && mm != null) return h + mm / 60.0
+        }
         val m = Regex("(\\d{1,2})시간누적").find(flat) ?: Regex("누적[^0-9]{0,4}(\\d{1,2})시간").find(flat)
         if (m != null) {
             val h = m.groupValues[1].toDoubleOrNull()
@@ -330,17 +348,35 @@ object CrumbsBotEngine {
      * "정찰 현황 1/4" → 1. 못 읽으면 null
      * v7.4: 실기기 로그(`정찰=?/4`) 대응 — ① '0/4' 의 0 을 O/o/Q/D 로 읽어도 숫자로 보정,
      *   ② '정찰' 글자를 놓치고 '현황 0/4' 만 읽혀도 인정, ③ '정찰 완료!' 배지 글자가 앞에 섞여도 무시.
+     * v7.5: '/' 가 빠진 '정찰 현황 O4 · 04 · I4 · 14 · 24 · 34 · 44' 와
+     *   숫자가 잘린 '정찰 현황 O' 까지 안전하게 읽는다 ((?<!\d) 가드 — 큰 숫자의 일부를 0 으로 보지 않는다).
      */
     fun parseScoutCount(text: String): Int? {
         if (text.isBlank()) return null
         val flat = flatten(text)
-        val num = "([0-9OoQDIl|]{1,2})/([0-9OoQDIl|]{1,2})"
-        val m = Regex("정찰[^0-9Oo]{0,6}?" + num).find(flat)
-            ?: Regex("현황[^0-9Oo]{0,6}?" + num).find(flat)
-            ?: return null
-        val cur = digitToken(m.groupValues[1]) ?: return null
-        val max = digitToken(m.groupValues[2]) ?: return null
-        return if (max > 0) cur.coerceIn(0, max) else cur
+        val tok = "[0-9OoQDIl|]"
+        val num = "($tok{1,2})/($tok{1,2})"
+        val m = Regex("정찰[^0-9OoQDIl|]{0,6}?" + num).find(flat)
+            ?: Regex("현황[^0-9OoQDIl|]{0,6}?" + num).find(flat)
+        if (m != null) {
+            val cur = digitToken(m.groupValues[1])
+            val max = digitToken(m.groupValues[2])
+            if (cur != null && max != null) return if (max > 0) cur.coerceIn(0, max) else cur
+        }
+        // v7.5: '/' 가 빠진 '정찰 현황 O4' · '04' · 'I4' · '14' · '24' · '34' · '44'
+        //   (?<!\d 가드) 앞 글자가 숫자가 아니여야 — 큰 숫자의 끝자리를 새 숫자로 보지 않는다
+        val noSlash = Regex("(?:정찰)?현황[^0-9OoQDIl|]{0,6}?(?<![0-9OoQDIl|])($tok)\\s*4").find(flat)
+        if (noSlash != null) {
+            val cur = digitToken(noSlash.groupValues[1])
+            if (cur != null && cur in 0..4) return cur
+        }
+        // v7.5: '정찰 현황 O' — '4' 가 잘려 숫자가 'O'(=0) 하나만 남은 경우 0/4 로 추정
+        val single = Regex("(?:정찰)?현황[^0-9OoQDIl|]{0,6}?(?<![0-9OoQDIl|])($tok)(?![0-9OoQDIl|])").find(flat)
+        if (single != null) {
+            val v = digitToken(single.groupValues[1])
+            if (v != null && v in 0..4) return v
+        }
+        return null
     }
 
     /** 왼쪽 아래 갱신 타이머가 "지금 갱신 가능" 상태인가? ("11시간 28분 10초 후 갱신 가능" 이면 false) */
@@ -481,8 +517,72 @@ object CrumbsBotEngine {
     /** 공격하기 버튼 아래 "8/10" 같은 남은 공격 횟수. 없으면 null */
     fun parseTickets(text: String): Int? {
         val flat = flatten(text)
-        val m = Regex("(\\d{1,2})/(\\d{1,2})").find(flat) ?: return null
-        return m.groupValues[1].toIntOrNull()
+        for (m in Regex("(\\d{1,2})/(\\d{1,2})").findAll(flat)) {
+            val a = m.groupValues[1].toIntOrNull() ?: continue
+            val b = m.groupValues[2].toIntOrNull() ?: continue
+            // v7.5: 전체 패널 글자에서 '50/50'(곰젤리 최대 고용 수) 같은 큰 분모는 공격 티켓이 아니다
+            if (b > 20) continue
+            return a
+        }
+        return null
+    }
+
+    // ---------------------------------------------------------------------
+    // v7.5: 공격 준비(PREP) 패널 전체 글자 읽기 · 판단
+    //   실기기 로그(12:59:35): "공격 판단: 누적=? 나=290M 240K 상대=? 티켓=?"
+    //   → 박스별 OCR 이 일부 항목을 놓쳐도 패널 전체 OCR 한 번으로 다시 채운다.
+    // ---------------------------------------------------------------------
+
+    data class PrepInfo(val hours: Double?, val enemyPower: Double?, val myPower: Double?, val tickets: Int?)
+
+    /**
+     * 공격 준비 패널 OCR 전체 글자에서 누적 시간 · 상대/내 투력 · 티켓을 한 번에 읽는다.
+     *  - 투력: 단위(K/M/B/G/T)가 붙은 값을 읽기 순서대로 — 첫째 = 상대(위 분홍 줄), 둘째 = 나(아래 하늘 줄)
+     *    (실측 프레임 1000325736: "101.02M" → "289.19M" 순서)
+     *  - 티켓: "8/10" (50/50 같은 큰 분모는 건너뜀)
+     */
+    fun parsePrepPanel(text: String): PrepInfo {
+        val hours = parseAccumulatedHours(text)
+        val up = text.uppercase(Locale.ROOT).replace(Regex("(\\d)\\s+([KMBTGPE])"), "$1$2")
+        val powers = Regex("(\\d{1,4}(?:[.,]\\d{1,3})?)\\s*([KMBTGPE])").findAll(up).mapNotNull { m ->
+            val raw = m.groupValues[1].replace(',', '.')
+            val num = raw.toDoubleOrNull() ?: return@mapNotNull null
+            val mult = unitMultiplier(m.groupValues[2][0])
+            if (mult <= 1.0) null else num * mult
+        }.toList()
+        val enemy = if (powers.size >= 2) powers[0] else null
+        val mine = if (powers.size >= 2) powers[1] else null
+        return PrepInfo(hours, enemy, mine, parseTickets(text))
+    }
+
+    enum class PrepAction { NO_TICKET, NO_HOURS, SKIP, ATTACK }
+    data class PrepDecision(val action: PrepAction, val hire: Boolean)
+
+    /** 공격 준비 결정: 티켓 0 → NO_TICKET · 누적 시간 없음 → NO_HOURS · 공격 조건 미달 → SKIP · 아니면 ATTACK(+자동 고용) */
+    fun decidePrep(info: PrepInfo, strongHours: Int, autoHire: Boolean): PrepDecision {
+        if (info.tickets != null && info.tickets <= 0) return PrepDecision(PrepAction.NO_TICKET, false)
+        if (info.hours == null) return PrepDecision(PrepAction.NO_HOURS, false)
+        if (!shouldAttack(info.myPower, info.enemyPower, info.hours, strongHours)) return PrepDecision(PrepAction.SKIP, false)
+        return PrepDecision(PrepAction.ATTACK, autoHire)
+    }
+
+    // ---------------------------------------------------------------------
+    // v7.5: 돈 아이콘(초록 지폐 + 금색 동전) 픽셀 판정 — 1회 탭 일괄 수거용
+    //   실기기 955×2048 실측(1000325890 · 1000325898): 1번 슬롯 위 지폐(RGB 65..146,125..211,66..129 /
+    //   82..127,135..202,102..166) + 동전(235,197,77). 노란 병아리(250,235,120) · 'Lv.16' 글씨(239,232,46) 와 구분.
+    // ---------------------------------------------------------------------
+
+    fun isMoneyBankPixel(r: Int, g: Int, b: Int): Boolean =
+        g >= 130 && g <= 216 && g >= r + 40 && g >= b + 28 && r in 50..160 && b in 45..170
+
+    fun isMoneyGoldPixel(r: Int, g: Int, b: Int): Boolean =
+        r >= 205 && g >= 150 && g <= 230 && b <= 95 && (r - g) >= 18 && (r - g) <= 80
+
+    /** 돈 아이콘 최소 픽셀 수 (955W 기준 60개 → 화면 폭 비율 제곱으로 환산, 최소 20) */
+    fun moneyMinPixels(w: Int): Int {
+        if (w <= 0) return 60
+        val k = w.toDouble() / 955.0
+        return Math.max(20, Math.round(60.0 * k * k).toInt())
     }
 
     // ---------------------------------------------------------------------
