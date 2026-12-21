@@ -10,7 +10,9 @@ import kotlin.math.roundToLong
 object CpParser {
 
     // "1T", "260M", "264K", "1.5T", "7.4억" 같은 숫자+단위 토큰
-    private val UNIT_TOKEN = Regex("(\\d{1,4}(?:\\.\\d{1,3})?)\\s*(K|M|B|G|T|P|E|만|억|조)")
+    // v7.9: 단위 바로 뒤에 영문자가 오면 단위가 아니다 — 순위 배지 "349th"(정규화 "349TH")가 밴드에 섞여도
+    //        349T(349조) 로 잘못 읽지 않게 한다. (LD플레이어 전투력 옆 순위 배지 실측)
+    private val UNIT_TOKEN = Regex("(\\d{1,4}(?:\\.\\d{1,3})?)\\s*(K|M|B|G|T|P|E|만|억|조)(?![A-Z])")
     // 단위가 없는 "1,017,260,264,000" 같은 순수 숫자
     private val PLAIN_NUMBER = Regex("\\d[\\d,]{2,}")
     // 단위 토큰 뒤에 붙는 1,000 미만 나머지 (예: "1T 292G 165M 704K 800"의 800)

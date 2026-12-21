@@ -73,53 +73,18 @@ class OverlayService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val CAPTURE_INTERVAL_MS = 1500L
 
-        // 첨부 스크린샷(955x2048)에서 측정한 OCR 밴드 비율.
-        // x, y 모두 "화면 폭(W)" 기준 비율이다. 게임 UI가 화면 위·왼쪽에 붙어 화면 폭에 맞춰
-        // 커지는 것을 이용해, 세로가 긴 폰(20:9)과 짧은 폰(16:9) 모두에서 같은 위치를 잡는다.
-        //   CP 밴드:        x 27.5%..55.5%  y 16.75%..22.51% of W  -> "1T 17G 260M 264K"
-        //   단계 밴드(일반): x 33.0%..67.0%  y 50.58%..56.23% of W  -> "차원의 이면 17단계 반복 중..."
-        //   단계 밴드(보스): x 38.5%..60.5%  y 41.0%..45.2% of W   -> 보스 HP 바 아래 "차원의 이면 17단계"
-        private const val CP_X0 = 0.275
-        private const val CP_Y0 = 0.1675
-        private const val CP_X1 = 0.555
-        private const val CP_Y1 = 0.2251
-        private const val ST_X0 = 0.330
-        private const val ST_Y0 = 0.5058
-        private const val ST_X1 = 0.670
-        private const val ST_Y1 = 0.5623
-        private const val STB_X0 = 0.385
-        private const val STB_Y0 = 0.410
-        private const val STB_X1 = 0.605
-        private const val STB_Y1 = 0.452
-
-        // 보스 화면 판정 박스 (첨부 스크린샷 955x2048 에서 측정, 화면 폭 W 기준 비율)
-        //   보스 배지(빨간 악마 아이콘): x 20.5%..28.0%  y 32.7%..40.0% of W
-        //   보스 HP 바(분홍색 채움):     x 28.3%..80.0%  y 37.2%..39.6% of W
-        //
-        // 보스 이름 OCR 박스 (첨부 스크린샷 955x2048, 1000325507 에서 측정, 화면 폭 W 기준 비율)
-        //   "초코크림 늑대 망치공주" — 흰 글자 + 검은 외곽선 픽셀 bbox x 270..467, y 326..352
-        //   박스 픽셀: (264, 318)-(486, 355)
-        //     왼쪽: 빨간 악마 배지 오른쪽 끝(약 x=267) / 오른쪽: '자동 소환 예약' 패널 왼쪽(약 x=508)
-        //     위: 보스 이름 줄 위 여백 / 아래: HP 바 검은 테두리(352~355) 바로 위
-        //   보스 화면 상단 HUD 라서 CP 밴드처럼 "위에서부터 W 비율"로 잡는다.
-        private const val BOSS_NAME_X0 = 0.276
-        private const val BOSS_NAME_Y0 = 0.333
-        private const val BOSS_NAME_X1 = 0.509
-        private const val BOSS_NAME_Y1 = 0.372
-        // 프리셋 전환 시퀀스가 X 닫기까지 끝난 뒤, 오른쪽으로 밀기 전에 잠깐 기다리는 시간
-        private const val PRESET_AFTER_CLOSE_MOVE_DELAY_MS = 300L
-        private const val BOSS_ICON_X0 = 0.205
-        private const val BOSS_ICON_Y0 = 0.327
-        private const val BOSS_ICON_X1 = 0.280
-        private const val BOSS_ICON_Y1 = 0.400
-        private const val BOSS_HP_X0 = 0.283
-        private const val BOSS_HP_Y0 = 0.372
-        private const val BOSS_HP_X1 = 0.800
-        private const val BOSS_HP_Y1 = 0.396
+        // v7.9: 전투 HUD OCR 밴드(전투력·단계·보스 배지/HP/이름)는 HudBands.kt 로 옮겼다.
+        //   - 폰(카메라 컷아웃·상태바 있음) 밴드는 v1~v8 그대로 (shift 0.0). CP_X1 만 0.555 → 0.600 으로 넓힘.
+        //   - LD플레이어처럼 위쪽 컷아웃/상태바가 없는 화면은 상단 HUD 가 폭의 0.085 만큼 **위로** 올라가 있다
+        //     (2026-12-21 LD 스크린샷 실측: 전투력 y 0.100..0.122W · 단계 y 0.432..0.455W).
+        //     그래서 -0.085W 밴드를 따로 두고, HudShiftTracker 가 반대 밴드에서 한 번 읽히면 자동으로 바꾼다.
+        //   - 측정값·박스 계산은 HudBands.kt 주석 참고.
         // 실제 측정값: 보스 화면 = 배지 빨강 0.41, HP 분홍 0.75 / 일반 화면 = 0.00, 0.00
         private const val BOSS_ICON_RED_THRESHOLD = 0.15
         private const val BOSS_HP_PINK_THRESHOLD = 0.06
         private const val BOSS_HP_RIM_THRESHOLD = 0.03
+        // 프리셋 전환 시퀀스가 X 닫기까지 끝난 뒤, 오른쪽으로 밀기 전에 잠깐 기다리는 시간
+        private const val PRESET_AFTER_CLOSE_MOVE_DELAY_MS = 300L
 
         // 보스 등장 판정(연속 프레임), 해제(재무장) 판정, 자동 이동 최소 간격
         // v7.1: 보스 이동은 "BOSS" 인트로 배너(BossBanner · 주황 대각선 띠 + 주황 글씨)를
@@ -495,8 +460,10 @@ class OverlayService : Service() {
     @Volatile
     private var busy = false
 
+    // v7.9: 상단 HUD 밴드 위치 자동 감지 (폰 0.0 ↔ 컷아웃 없는 화면 -0.085W). 내부는 synchronized.
+    private var hudShift = HudShiftTracker()
+
     // 아래 값들은 메인 스레드에서만 읽고 쓴다.
-    private var pendingTasks = 0
     private var lastCp: Double? = null
     private var lastCpText: String? = null
     private var lastRiftStage = 0
@@ -1043,6 +1010,8 @@ class OverlayService : Service() {
         prefs = Prefs.get(this)
         data = DataRepository.load(this)
         syncPrefs()
+        // v7.9: 지난번에 찾은 상단 HUD 밴드 위치(폰 0.0 / 컷아웃 없음 -0.085W)를 이어서 쓴다
+        hudShift = HudShiftTracker(Prefs.hudShiftW(prefs), Prefs.hudShiftConfirmed(prefs))
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         createNotificationChannel()
     }
@@ -1338,7 +1307,6 @@ class OverlayService : Service() {
 
         running = true
         busy = false
-        pendingTasks = 0
         crumbsRunning = false
         crumbsSlot = 1
         crumbsCollected = 0
@@ -1384,7 +1352,6 @@ class OverlayService : Service() {
     private fun cleanupSession() {
         running = false
         busy = false
-        pendingTasks = 0
         bossVisible = false
         bossIntroVisible = false
         bossHudVisible = false
@@ -1615,6 +1582,15 @@ class OverlayService : Service() {
         var cpBitmap: Bitmap? = null
         var stageBitmap: Bitmap? = null
         var bossNameBitmap: Bitmap? = null
+        // v7.9: 상단 HUD 위치(폰 0.0 / 컷아웃 없음 -0.085W). 아직 확정 전이면 반대 밴드도 함께 잘라 두고
+        //       지금 밴드가 실패했을 때만 반대 밴드를 OCR 한다. 반대 밴드에서 한 번 읽히면 그 위치로 확정 → 이후 추가 OCR 0.
+        val shiftW = hudShift.shiftW()
+        val altShiftW = hudShift.altShiftW()
+        val probeAlt = hudShift.shouldProbeAlt()
+        var frameShiftW = shiftW
+        var tryAltBand = probeAlt
+        var altCpBitmap: Bitmap? = null
+        var altStageBitmap: Bitmap? = null
         try {
             val w = image.width
             // 1) 색 비율만으로 보스 상태를 먼저 판정한다 (OCR 없이 빠름).
@@ -1627,35 +1603,45 @@ class OverlayService : Service() {
                 false
             }
             bossNow = try {
-                detectBoss(image)
+                detectBoss(image, shiftW)
             } catch (t: Throwable) {
                 Log.w(TAG, "boss detect failed", t)
                 false
             }
-            val cpX0 = (CP_X0 * w).toInt()
-            val cpX1 = (CP_X1 * w).toInt()
-            val cpY0 = (CP_Y0 * w).toInt()
-            val cpY1 = (CP_Y1 * w).toInt()
-            val stX0 = (ST_X0 * w).toInt()
-            val stX1 = (ST_X1 * w).toInt()
-            val stY0 = (ST_Y0 * w).toInt()
-            val stY1 = (ST_Y1 * w).toInt()
-            val stbX0 = (STB_X0 * w).toInt()
-            val stbX1 = (STB_X1 * w).toInt()
-            val stbY0 = (STB_Y0 * w).toInt()
-            val stbY1 = (STB_Y1 * w).toInt()
-            val bnX0 = (BOSS_NAME_X0 * w).toInt()
-            val bnX1 = (BOSS_NAME_X1 * w).toInt()
-            val bnY0 = (BOSS_NAME_Y0 * w).toInt()
-            val bnY1 = (BOSS_NAME_Y1 * w).toInt()
+            // v7.9: 아직 위치가 확정되지 않았고 지금 밴드에서 보스가 안 보이면 반대 밴드로도 본다 (픽셀 검사뿐 · OCR 없음)
+            if (!bossNow && probeAlt) {
+                val altBoss = try {
+                    detectBoss(image, altShiftW)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "boss detect (alt) failed", t)
+                    false
+                }
+                if (altBoss) {
+                    bossNow = true
+                    frameShiftW = altShiftW
+                    tryAltBand = false
+                }
+            }
+
+            val cpBox = HudBands.cpBand(frameShiftW)
+            val cpX0 = (cpBox[0] * w).toInt()
+            val cpY0 = (cpBox[1] * w).toInt()
+            val cpX1 = (cpBox[2] * w).toInt()
+            val cpY1 = (cpBox[3] * w).toInt()
+            val stBox = HudBands.stageBand(frameShiftW, bossNow)
+            val stX0 = (stBox[0] * w).toInt()
+            val stY0 = (stBox[1] * w).toInt()
+            val stX1 = (stBox[2] * w).toInt()
+            val stY1 = (stBox[3] * w).toInt()
+            val bnBox = HudBands.bossNameBand(frameShiftW)
+            val bnX0 = (bnBox[0] * w).toInt()
+            val bnX1 = (bnBox[2] * w).toInt()
+            val bnY0 = (bnBox[1] * w).toInt()
+            val bnY1 = (bnBox[3] * w).toInt()
 
             val cpCrop = cropBand(image, cpX0, cpY0, cpX1, cpY1)
             // 2) 보스 화면이면 보스 전용 단계 밴드(HP 바 바로 아래), 아니면 일반 단계 밴드.
-            val stCrop = if (bossNow) {
-                cropBand(image, stbX0, stbY0, stbX1, stbY1)
-            } else {
-                cropBand(image, stX0, stY0, stX1, stY1)
-            }
+            val stCrop = cropBand(image, stX0, stY0, stX1, stY1)
             // 3) 보스 이름 박스: v7.1 — 인트로 배너 화면이면 배너 아래 검은 알약(보스 이름),
             //    아니면 기존 전투 HUD 이름 박스. (OCR 은 상승 에지에서 한 번만)
             val bnCrop = if (bossIntroNow) {
@@ -1666,9 +1652,24 @@ class OverlayService : Service() {
             } else {
                 null
             }
+            // v7.9: 반대 밴드 후보 (지금 밴드가 실패했을 때만 OCR)
+            val altCpCrop = if (tryAltBand) {
+                val ab = HudBands.cpBand(altShiftW)
+                cropBand(image, (ab[0] * w).toInt(), (ab[1] * w).toInt(), (ab[2] * w).toInt(), (ab[3] * w).toInt())
+            } else {
+                null
+            }
+            val altStCrop = if (tryAltBand) {
+                val ab = HudBands.stageBand(altShiftW, bossNow)
+                cropBand(image, (ab[0] * w).toInt(), (ab[1] * w).toInt(), (ab[2] * w).toInt(), (ab[3] * w).toInt())
+            } else {
+                null
+            }
             if (cpCrop != null) cpBitmap = upscale2x(cpCrop)
             if (stCrop != null) stageBitmap = upscale2x(stCrop)
             if (bnCrop != null) bossNameBitmap = upscale2x(bnCrop)
+            if (altCpCrop != null) altCpBitmap = upscale2x(altCpCrop)
+            if (altStCrop != null) altStageBitmap = upscale2x(altStCrop)
         } catch (t: Throwable) {
             Log.w(TAG, "crop failed", t)
         } finally {
@@ -1680,13 +1681,22 @@ class OverlayService : Service() {
 
         val cpToRead = cpBitmap
         val stageToRead = stageBitmap
+        val altCpToRead = altCpBitmap
+        val altStageToRead = altStageBitmap
         val bossHudFrame = bossNow
         val bossIntroFrame = bossIntroNow
         val bossNameToRead = bossNameBitmap
-        if (cpToRead == null && stageToRead == null && !bossHudFrame && !bossIntroFrame) return
+        val frameShift = frameShiftW
+        val altShift = altShiftW
+        val altAllowed = tryAltBand
+        if (cpToRead == null && stageToRead == null && !bossHudFrame && !bossIntroFrame) {
+            altCpToRead?.recycle()
+            altStageToRead?.recycle()
+            return
+        }
         mainHandler.post {
             onBossFrame(bossIntroFrame, bossHudFrame, bossNameToRead)
-            dispatchRecognition(cpToRead, stageToRead)
+            dispatchRecognition(cpToRead, stageToRead, frameShift, altCpToRead, altStageToRead, altShift, altAllowed)
         }
     }
 
@@ -1695,8 +1705,9 @@ class OverlayService : Service() {
      *  - 보스 배지 박스: 빨간 픽셀 비율 >= 0.15  (악마 아이콘은 보스가 살아 있는 동안 항상 보인다)
      *  - 보스 HP 바 박스: 분홍 채움 비율 >= 0.06 또는 어두운 붉은 테두리 비율 >= 0.03
      * 두 조건을 모두 만족해야 true. (첨부 스크린샷: 보스 0.41/0.75, 일반 0.00/0.00)
+     * v7.9: 상단 HUD 라서 박스가 shiftW(폰 0.0 / 컷아웃 없음 -0.085W) 만큼 y 로 움직인다 (HudBands).
      */
-    private fun detectBoss(image: Image): Boolean {
+    private fun detectBoss(image: Image, shiftW: Double = hudShift.shiftW()): Boolean {
         val w = image.width
         val h = image.height
         if (w <= 0 || h <= 0) return false
@@ -1708,10 +1719,11 @@ class OverlayService : Service() {
         val limit = buffer.limit()
 
         // 1) 보스 배지(빨간 악마 아이콘) — r, g, b 순서 (RGBA_8888)
-        val ix0 = (BOSS_ICON_X0 * w).toInt().coerceIn(0, w - 1)
-        val ix1 = (BOSS_ICON_X1 * w).toInt().coerceIn(ix0 + 1, w)
-        val iy0 = (BOSS_ICON_Y0 * w).toInt().coerceIn(0, h - 1)
-        val iy1 = (BOSS_ICON_Y1 * w).toInt().coerceIn(iy0 + 1, h)
+        val iconBand = HudBands.bossIconBand(shiftW)
+        val ix0 = (iconBand[0] * w).toInt().coerceIn(0, w - 1)
+        val ix1 = (iconBand[2] * w).toInt().coerceIn(ix0 + 1, w)
+        val iy0 = (iconBand[1] * w).toInt().coerceIn(0, h - 1)
+        val iy1 = (iconBand[3] * w).toInt().coerceIn(iy0 + 1, h)
         var iconRed = 0
         var iconTotal = 0
         var y = iy0
@@ -1738,10 +1750,11 @@ class OverlayService : Service() {
         }
 
         // 2) 보스 HP 바(분홍 채움 + 어두운 붉은 테두리)
-        val hx0 = (BOSS_HP_X0 * w).toInt().coerceIn(0, w - 1)
-        val hx1 = (BOSS_HP_X1 * w).toInt().coerceIn(hx0 + 1, w)
-        val hy0 = (BOSS_HP_Y0 * w).toInt().coerceIn(0, h - 1)
-        val hy1 = (BOSS_HP_Y1 * w).toInt().coerceIn(hy0 + 1, h)
+        val hpBand = HudBands.bossHpBand(shiftW)
+        val hx0 = (hpBand[0] * w).toInt().coerceIn(0, w - 1)
+        val hx1 = (hpBand[2] * w).toInt().coerceIn(hx0 + 1, w)
+        val hy0 = (hpBand[1] * w).toInt().coerceIn(0, h - 1)
+        val hy1 = (hpBand[3] * w).toInt().coerceIn(hy0 + 1, h)
         var hpPink = 0
         var hpRim = 0
         var hpTotal = 0
@@ -2054,64 +2067,183 @@ class OverlayService : Service() {
         return out
     }
 
-    /** 메인 스레드에서 ML Kit 인식 두 개를 띄운다. */
-    private fun dispatchRecognition(cpBitmap: Bitmap?, stageBitmap: Bitmap?) {
+    // ---------------------------------------------------------------------
+    // v7.9: 전투 HUD OCR 묶음 — 지금 밴드(전투력·단계)를 먼저 읽고, 둘 다 못 읽었을 때만
+    //   반대 밴드(폰 ↔ 컷아웃 없음, 0.085W 차이)를 이어서 읽는다. 반대 밴드에서 읽히면
+    //   HudShiftTracker 가 그 위치를 기억해 다음 프레임부터는 한 밴드만 쓴다 (추가 OCR 없음).
+    // ---------------------------------------------------------------------
+
+    /** 한 프레임 전투 HUD OCR 묶음 (메인 스레드에서만 다룬다) */
+    private class HudOcrBatch(
+        val shiftUsed: Double,
+        val altShift: Double,
+        var cp: Bitmap?,
+        var stage: Bitmap?,
+        var altCp: Bitmap?,
+        var altStage: Bitmap?,
+        val allowAlt: Boolean
+    ) {
+        var pending = 0
+        var inAltPhase = false
+        var cpValue: Double? = null
+        var stageValue: Int? = null
+        var altCpValue: Double? = null
+        var altStageValue: Int? = null
+    }
+
+    private fun recycleBatch(b: HudOcrBatch) {
+        b.cp?.recycle(); b.cp = null
+        b.stage?.recycle(); b.stage = null
+        b.altCp?.recycle(); b.altCp = null
+        b.altStage?.recycle(); b.altStage = null
+    }
+
+    /** OCR 글자 → 전투력 값 (1000 이상만) */
+    private fun parseCpValue(text: String): Double? =
+        CpParser.parseCp(text)?.takeIf { it >= 1000.0 }
+
+    /** 메인 스레드에서 ML Kit 인식을 시작한다. (v7.9: 밴드 위치 자동 탐색) */
+    private fun dispatchRecognition(
+        cpBitmap: Bitmap?,
+        stageBitmap: Bitmap?,
+        shiftUsed: Double = hudShift.shiftW(),
+        altCpBitmap: Bitmap? = null,
+        altStageBitmap: Bitmap? = null,
+        altShift: Double = hudShift.altShiftW(),
+        allowAlt: Boolean = false
+    ) {
         val rec = recognizer
         if (rec == null || !running) {
             cpBitmap?.recycle()
             stageBitmap?.recycle()
+            altCpBitmap?.recycle()
+            altStageBitmap?.recycle()
             return
         }
         busy = true
-        var count = 0
-        if (cpBitmap != null) {
-            count++
-            try {
-                rec.process(InputImage.fromBitmap(cpBitmap, 0))
-                    .addOnSuccessListener { result -> if (running) onCpText(result.text) }
-                    .addOnFailureListener { e -> Log.w(TAG, "cp ocr failed", e) }
-                    .addOnCompleteListener {
-                        cpBitmap.recycle()
-                        finishTask()
-                    }
-            } catch (t: Throwable) {
-                Log.w(TAG, "cp ocr start failed", t)
-                cpBitmap.recycle()
-                count--
-            }
-        }
-        if (stageBitmap != null) {
-            count++
-            try {
-                rec.process(InputImage.fromBitmap(stageBitmap, 0))
-                    .addOnSuccessListener { result -> if (running) onStageText(result.text) }
-                    .addOnFailureListener { e -> Log.w(TAG, "stage ocr failed", e) }
-                    .addOnCompleteListener {
-                        stageBitmap.recycle()
-                        finishTask()
-                    }
-            } catch (t: Throwable) {
-                Log.w(TAG, "stage ocr start failed", t)
-                stageBitmap.recycle()
-                count--
-            }
-        }
-        pendingTasks = count
-        if (count <= 0) busy = false
+        val batch = HudOcrBatch(shiftUsed, altShift, cpBitmap, stageBitmap, altCpBitmap, altStageBitmap, allowAlt)
+        startHudPhase(batch, alt = false)
     }
 
-    private fun finishTask() {
-        pendingTasks--
-        if (pendingTasks <= 0) {
-            pendingTasks = 0
+    /** 현재 밴드(alt=false) 또는 반대 밴드(alt=true) 비트맵 두 개를 OCR 한다. */
+    private fun startHudPhase(batch: HudOcrBatch, alt: Boolean) {
+        val rec = recognizer
+        if (rec == null || !running) {
+            recycleBatch(batch)
             busy = false
+            return
         }
+        batch.inAltPhase = alt
+        val cp = if (alt) batch.altCp else batch.cp
+        val st = if (alt) batch.altStage else batch.stage
+        if (alt) {
+            batch.altCp = null
+            batch.altStage = null
+        } else {
+            batch.cp = null
+            batch.stage = null
+        }
+        batch.pending = (if (cp != null) 1 else 0) + (if (st != null) 1 else 0)
+        if (cp != null) {
+            val target = cp
+            try {
+                rec.process(InputImage.fromBitmap(target, 0))
+                    .addOnSuccessListener { result ->
+                        if (!running) return@addOnSuccessListener
+                        if (alt) batch.altCpValue = parseCpValue(result.text)
+                        else batch.cpValue = parseCpValue(result.text)
+                    }
+                    .addOnFailureListener { e -> Log.w(TAG, if (alt) "cp ocr (alt) failed" else "cp ocr failed", e) }
+                    .addOnCompleteListener {
+                        target.recycle()
+                        hudTaskDone(batch)
+                    }
+            } catch (t: Throwable) {
+                Log.w(TAG, if (alt) "cp ocr (alt) start failed" else "cp ocr start failed", t)
+                target.recycle()
+                batch.pending--
+            }
+        }
+        if (st != null) {
+            val target = st
+            try {
+                rec.process(InputImage.fromBitmap(target, 0))
+                    .addOnSuccessListener { result ->
+                        if (!running) return@addOnSuccessListener
+                        if (alt) batch.altStageValue = CpParser.parseRiftStage(result.text)
+                        else batch.stageValue = CpParser.parseRiftStage(result.text)
+                    }
+                    .addOnFailureListener { e -> Log.w(TAG, if (alt) "stage ocr (alt) failed" else "stage ocr failed", e) }
+                    .addOnCompleteListener {
+                        target.recycle()
+                        hudTaskDone(batch)
+                    }
+            } catch (t: Throwable) {
+                Log.w(TAG, if (alt) "stage ocr (alt) start failed" else "stage ocr start failed", t)
+                target.recycle()
+                batch.pending--
+            }
+        }
+        if (batch.pending <= 0) onHudPhaseDone(batch)
     }
 
-    private fun onCpText(text: String) {
-        if (!running) return
-        val value = CpParser.parseCp(text) ?: return
-        if (value < 1000.0) return
+    private fun hudTaskDone(batch: HudOcrBatch) {
+        batch.pending--
+        if (batch.pending <= 0) onHudPhaseDone(batch)
+    }
+
+    /** 한 밴드(현재 또는 반대)의 OCR 두 개가 끝났을 때 */
+    private fun onHudPhaseDone(batch: HudOcrBatch) {
+        if (!running) {
+            recycleBatch(batch)
+            busy = false
+            return
+        }
+        val alt = batch.inAltPhase
+        val cpValue = if (alt) batch.altCpValue else batch.cpValue
+        val stageValue = if (alt) batch.altStageValue else batch.stageValue
+        if (cpValue != null || stageValue != null) {
+            // 이 밴드에서 읽혔다 → 값 반영 + 이 위치를 확정 (남은 반대 밴드 비트맵은 버린다)
+            recycleBatch(batch)
+            applyCpValue(cpValue)
+            applyStageValue(stageValue)
+            val wasConfirmed = hudShift.isConfirmed()
+            val shiftUsed = if (alt) batch.altShift else batch.shiftUsed
+            val switched = hudShift.onHit(shiftUsed)
+            val nowShift = hudShift.shiftW()
+            if (switched || !wasConfirmed) {
+                prefs.edit()
+                    .putFloat(Prefs.KEY_HUD_SHIFT_W, nowShift.toFloat())
+                    .putBoolean(Prefs.KEY_HUD_SHIFT_CONFIRMED, true)
+                    .apply()
+            }
+            if (switched) {
+                Log.i(TAG, "hud shift switched: " + String.format(Locale.US, "%.3f", nowShift) + "W")
+                diag("HUD", "상단 HUD 위치 감지 → " + hudShiftLabel(nowShift) + " 밴드로 전환 (전투력·단계 자동 보정)")
+            } else if (!wasConfirmed) {
+                diag("HUD", "상단 HUD 위치 확인: " + hudShiftLabel(nowShift))
+            }
+            busy = false
+            return
+        }
+        // 이 밴드에서는 못 읽었다
+        if (!alt && batch.allowAlt && (batch.altCp != null || batch.altStage != null)) {
+            startHudPhase(batch, alt = true)
+            return
+        }
+        recycleBatch(batch)
+        hudShift.onMiss()
+        busy = false
+    }
+
+    /** 진단 로그용 상단 HUD 위치 이름 */
+    private fun hudShiftLabel(shiftW: Double): String =
+        if (HudBands.isNoCutout(shiftW)) "컷아웃 없음(LD플레이어형 -0.085W)"
+        else "폰(컷아웃 있음 0.0W)"
+
+    /** v7.9: 전투력 값 반영 (전 onCpText 의 몸통) */
+    private fun applyCpValue(value: Double?) {
+        if (value == null || value < 1000.0) return
         val rounded = value.roundToLong()
         val formatted = CpParser.formatPower(rounded)
         val changed = lastCp == null || lastCp != rounded.toDouble()
@@ -2124,9 +2256,9 @@ class OverlayService : Service() {
         if (changed) refreshOverlay()
     }
 
-    private fun onStageText(text: String) {
-        if (!running) return
-        val stage = CpParser.parseRiftStage(text) ?: return
+    /** v7.9: 단계 값 반영 (전 onStageText 의 몸통) */
+    private fun applyStageValue(stage: Int?) {
+        if (stage == null) return
         if (stage != lastRiftStage) {
             lastRiftStage = stage
             if (stage != savedStage) {

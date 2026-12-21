@@ -84,6 +84,11 @@ object Prefs {
     // ---- 기기 화면 비율 프로필 (v7 · 기본 auto) ----
     const val KEY_DEVICE_PROFILE = "device_profile" // "auto" | "phone" | "tablet_10_16"
 
+    // ---- 상단 HUD 위치 보정 (v7.9) ----
+    //   폰(컷아웃 있음) = 0.0 / LD플레이어처럼 컷아웃·상태바 없는 화면 = -0.085 (화면 폭 W 비율)
+    const val KEY_HUD_SHIFT_W = "hud_shift_w"               // HudBands.SHIFT_PHONE | SHIFT_NO_CUTOUT
+    const val KEY_HUD_SHIFT_CONFIRMED = "hud_shift_confirmed" // 한 번이라도 읽혀서 위치를 확정했는지
+
     // ---- 진단 로그 (v7.2 · 최근 동작·멈춤 이유를 앱 화면에서 보고 복사) ----
     const val KEY_DIAG_LOG = "diag_log"                 // 최근 실행 로그 (줄바꿈 문자열, 최대 DIAG_LOG_MAX_LINES줄)
     const val DIAG_LOG_MAX_LINES = 150
@@ -558,4 +563,11 @@ object Prefs {
 
     /** v7.6 호환 이름 (v7.7 최저·기록까지 전부 초기화) */
     fun resetGuildRaidScoreStats(p: SharedPreferences) = clearGuildRaidStats(p)
+
+    // ---- v7.9: 상단 HUD 밴드 위치 (폰 0.0 / 컷아웃 없음 -0.085W) ----
+    fun hudShiftW(p: SharedPreferences): Double =
+        HudBands.normalizeShift(p.getFloat(KEY_HUD_SHIFT_W, HudBands.SHIFT_PHONE.toFloat()).toDouble())
+
+    fun hudShiftConfirmed(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_HUD_SHIFT_CONFIRMED, false)
 }
