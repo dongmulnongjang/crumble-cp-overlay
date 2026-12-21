@@ -335,7 +335,7 @@
 > ※ 태블릿은 위 4개 화면만 실측했어요. 나머지 화면은 폰 비율 그대로라 어긋날 수 있어요 — 그럴 땐 카드를 `폰`으로 잠깐 바꿔 보거나, 스크린샷을 보내 주세요.
 
 ### LD플레이어(PC)에서 쓰기 — `LD플레이어_동물농장_편해져라_얍_세팅.zip`
-1. zip을 풀면 `README_쉬운설치.txt` · `install_to_ldplayer.bat` · `동물농장-편해져라-얍-v7.9-debug.apk` 가 들어 있어요.
+1. zip을 풀면 `README_쉬운설치.txt` · `install_to_ldplayer.bat` · `동물농장-편해져라-얍-v8.0-debug.apk` 가 들어 있어요.
 2. **LD플레이어 해상도**를 `1080×2316`(폰 9:19.3 비율)으로 맞춰요. (LD플레이어 오른쪽 위 ⚙ 설정 → 게임 설정 → 해상도 → 사용자 정의 → 폭 1080 · 높이 2316 → 저장 후 재시작)
 3. LD플레이어를 켠 상태에서 **`install_to_ldplayer.bat` 더블클릭** — PC에서 LD플레이어가 깔린 곳(`ldconsole.exe`/`adb.exe`)을 찾아 앱을 설치해요. 안 되면 APK 파일을 LD플레이어 창에 끌어다 놓아도 돼요.
 4. 앱을 열고 1단계 권한 → 2단계 화면 인식 → 접근성 서비스 ON — 폰과 똑같아요.
@@ -634,6 +634,25 @@
 
 ---
 
+## 3-18. v8.0 — 갤탭 S7 FE에서 `단계 인식 중… / 컷: -` 로 나오던 문제 수정 (태블릿 전용 HUD 밴드 · 흰 글자 이진화 · 끝 단위 누락 복구)
+
+- **증상**: 갤탭 S7 FE에서 게임 전투력은 `2T 329G 495M 562K` 인데 앱은 `인식 CP: 2T 329G 495M 562` · `컷: -` · `이면 · 단계 인식 중…` 으로 나왔어요.
+- **원인 ① (컷: - 의 진짜 원인)**: 태블릿은 10:16 비율이라 세로 UI가 폰/LD보다 압축돼 있어요. 갤탭 화면 사진(2026-12-22)을 픽셀로 재 보니 단계 문구(`차원의 이면 26단계 반복 중…`)가 **y 0.394~0.412W**, 알약 배경은 0.388~0.415W에 있는데, v7.9의 LD 단계 밴드(y 0.410~0.478W)는 글자 맨 아랫줄(0.410W)부터 시작해 **단계를 통째로 놓쳤어요**. 전투력 글자(x 0.282~0.513W · y 0.092~0.109W)는 LD 밴드(x 0.275~0.600W · y 0.072~0.140W) 안에 들어 있었어요.
+- **원인 ② (끝 `K` 누락)**: 전투력 글자 뒤쪽(`495M 562K`)이 밝은 얼음 결정 위에 겹쳐 있어 ML Kit이 마지막 `K`를 놓쳤어요 (밴드가 자른 게 아니라 흰 글자가 밝은 배경과 섞인 것). `2T 329G 495M 562`로 읽혀도 값은 2,329,495,000,562로 사실상 같았지만(오차 0.00002%) 표시가 어색하고, 뒤 단위를 놓치면 자릿수가 어긋날 수 있어요.
+- **수정 ① 태블릿 전용 HUD 밴드 (`HudBands.kt`)**: 갤탭 S7 FE(10:16) 화면 사진 실측으로 새 밴드를 넣었어요 — 전투력 **x 0.256~0.660W · y 0.070~0.140W** (순위 배지 `350th` 끝 0.226W · `축복` 배지 시작 0.737W 사이), 단계 **x 0.330~0.665W · y 0.376~0.436W** (위 `차원 보스 소환` 버튼 끝 0.373W 아래 · 글자 0.394~0.412W를 위아래 20px 이상 여유). 태블릿 프로필(`ScreenProfile` 10:16 자동 감지)이면 이 밴드를 쓰고 반대 밴드 탐색은 하지 않아요(태블릿은 위쪽 컷아웃이 없어 -0.085W 고정). 진단 로그에 `[HUD] 상단 HUD 위치 감지 → 태블릿(갤탭 10:16) 전용 밴드로 전환` 이 남아요.
+- **수정 ② 전투력 밴드 오른쪽 확대**: 폰·LD·태블릿 모두 `CP_X1`을 `0.600W → 0.660W`로 더 넓혔어요. `10T`·`999T 999G 999M 999K`처럼 자릿수가 긴 전투력도 0.62W 안쪽에서 끝나고, `축복` 배지(폰 0.703W · LD 0.705W · 갤탭 0.737W)보다 0.04W 이상 왼쪽이에요.
+- **수정 ③ 전투력 크롭 흰 글자 이진화 (`whiteTextCrop`)**: 전투력 크롭만 한 번 더 처리해요 — `min(R,G,B) > 150` 인 픽셀(흰 글자)만 흰색, 나머지는 검정. 얼음 결정·마법진 같은 밝은 파랑/청록 배경(한 채널이 낮음)이 지워져 `K`까지 깨끗하게 읽혀요. 단계 크롭은 `26`이 노란색이라 이진화하지 않아요.
+- **수정 ④ 끝 단위 누락 복구 (`CpParser`)**: OCR이 `2T 329G 495M 562`처럼 마지막 `K`를 놓쳐도, K보다 큰 단위(M·G·T)로 끝난 뒤 붙은 1~3자리 숫자는 다음 자릿수(K·M·G)로 해석해요 → `2T 329G 495M 562` = **2,329,495,562,000** (`2T 329G 495M 562K`와 같은 값). `…704K 800`처럼 K까지 읽힌 꼬리 800은 그대로 800을 더해요.
+- 폰·LD플레이어에서는 밴드 확대·이진화·파서 변경 모두 회귀 없음(기존 실측 스크린샷·단위 테스트로 확인). **태블릿 보스 화면 HUD**는 아직 실측이 없어서 LD 보스 밴드를 -0.085W 옮긴 추정값을 그대로 써요 — 갤탭 보스 화면 스크린샷을 주시면 실측으로 바꿀게요.
+
+### 어떻게 동작하나요?
+- `HudBands`: `CP_TAB_*`(0.256~0.660 × 0.070~0.140W) · `ST_TAB_*`(0.330~0.665 × 0.376~0.436W) · `cpBand(shiftW, tablet)` / `stageBand(shiftW, bossHud, tablet)` · `CP_X1`/`CP_LD_X1` 0.660
+- `OverlayService`: `tabletHud = tabletProfileNow()` · 태블릿이면 `shiftW = SHIFT_NO_CUTOUT` 고정 · `probeAlt = !tabletHud && hudShift.shouldProbeAlt()` · `WHITE_TEXT_MIN 150` · `whiteTextCrop(src, threshold)` · 전투력 크롭 `upscale2x(whiteTextCrop(cpCrop))` · `hudShiftLabel` 태블릿 분기
+- `CpParser`: `parseCp` 꼬리 숫자 — 마지막 단위가 K보다 크면 ×(마지막 단위 ÷ 1,000)
+- 단위 테스트 39개 추가 (`CpParserTest` 44 · `HudBandsTest` 63) → 총 842개
+
+---
+
 ## 4. 잘 안 될 때
 
 | 증상 | 해결 |
@@ -663,6 +682,7 @@
 | 길드 토벌전 자동 재도전이 멈췄어요 | ① **길드 토벌전 자동 재도전 켜기** 스위치, ② 접근성 서비스·화면 인식, ③ 게임이 **길드 토벌전 입장 화면**(도전하기! 가 보이는 화면) 또는 **BATTLE OVER! 결과 화면**인지 확인해요. 최근 상태와 진단 로그의 `[토벌전]` 줄을 보세요: `도전하기 버튼이 보이지 않아요 · 시즌 종료/도전 불가 확인`, `전투 결과 대기 시간 초과(100초) · 중지`, `길드 토벌전 화면이 아니에요`, `다른 동작 실행 중 · 잠시 후 다시`. |
 | 크럼블 던전 백업이 일부 쿠키에서 멈춰요 | v7.4 부터 한 마리를 못 읽으면 `① 백업 스킵 #N` 로그를 남기고 `>` 로 다음 쿠키로 계속 가요. **연속 3마리** 실패일 때만 안전 중단해요. `Level` 을 못 읽으면 이진화 크롭으로 한 번 더 읽고, 이름에 `SP`·`빛속성`·`지원` 이 섞여도 이름만 남겨요. |
 | 풀자동이 공격 없이 끝나요 | v7.4 부터 공격할 포탈이 없으면 **아르바이트 연계**(정찰 보내기 → 갈색 다이아 `정찰 완료!` 탭 → 아르바이트 자동 흐름)로 넘어가요. 끄려면 앱 카드의 **공격할 포탈이 없으면 아르바이트 연계** 스위치를 꺼요. 진단 로그의 `연계 정찰 확인` · `연계: 알바 배지 탭` · `아르바이트 화면 감지` 줄을 확인해 보세요. |
+| 갤탭 S7 FE에서 `단계 인식 중… / 컷: -` 로 나와요 | v8.0 부터 갤탭(10:16) 전용 HUD 밴드로 전투력·단계를 읽어요. 앱 맨 아래 **진단 로그**에 `[HUD] 상단 HUD 위치 감지 → 태블릿(갤탭 10:16) 전용 밴드로 전환` 줄이 있는지 확인하세요. 새 버전을 덮어 설치한 뒤 **화면 인식**을 한 번 껐다 켜면 다시 찾아요. 오버레이를 **펼친 상태**에서는 패널이 단계 알약(`차원의 이면 N단계 반복 중…`)을 가리니 접어 두고 봐 주세요. 태블릿 보스 화면 HUD는 아직 추정값이라 어긋나면 스크린샷을 주세요. |
 | LD플레이어에서 투력컷이 계속 `CP 인식 중…` 으로만 나와요 | v7.9 부터 LD플레이어의 위로 올라간 상단 HUD를 자동으로 찾아요. 앱 맨 아래 **진단 로그**에 `[HUD] 상단 HUD 위치 감지 → 컷아웃 없음(LD플레이어형 -0.085W)` 줄이 있는지 확인하세요. 새 버전을 덮어 설치한 뒤 **화면 인식**을 한 번 껐다 켜면 다시 찾아요. |
 | LD플레이어에서 자동 설치가 안 돼요 | LD플레이어를 먼저 켜고 `install_to_ldplayer.bat` 을 다시 더블클릭하거나, APK 파일을 LD플레이어 창에 끌어다 놓으세요. 해상도는 `1080×2316` 을 권해요. |
 
@@ -676,9 +696,10 @@
   - `rift`: 미니앱 `crumble-stages` 의 RIFT 그대로 (시즌 38개, 세트 1~7 × 100단계 컷, 피해 배율표, floor 1%)
   - `main`: 일반 스테이지 14,580개 컷 (`cp`), 챕터당 30스테이지
 - 계산식: `need(cut, ratio) = ceil(round(cut × ratio × 1e6) / 1e6)` — 미니앱과 동일
-- OCR 밴드(첨부 스크린샷 955×2048 기준, 화면 폭 W 기준 비율) — 상수는 `HudBands.kt` (v7.9)
-  - 전투력: x 27.5%~60.0%, y 16.75%~22.51% of W  → 픽셀 (262,159)-(573,214)  (v7.9: 오른쪽 끝 55.5%→60.0% — 긴 전투력의 마지막 K 잘림 방지)
-  - LD플레이어(컷아웃 없음, -0.085W): 전투력 x 27.5%~60.0%, y 7.2%~14.0% of W / 단계(일반) x 31.0%~69.0%, y 41.0%~47.8% of W (2026-12-21 LD 스크린샷 실측, 게임 폭 468px: 전투력 "2T 183G 992M 838K" 글자 x 133..264 · y 47..57 / 단계 "차원의 이면 26단계 반복 중…" 글자 x 171..294 · y 202..213 / 순위 배지 "349th" 끝 124)
+- OCR 밴드(첨부 스크린샷 955×2048 기준, 화면 폭 W 기준 비율) — 상수는 `HudBands.kt` (v8.0)
+  - 전투력: x 27.5%~66.0%, y 16.75%~22.51% of W  → 픽셀 (262,159)-(630,214)  (v7.9: 55.5%→60.0% · v8.0: 60.0%→66.0% — 긴 전투력의 마지막 K 잘림 방지. 축복 배지 0.703W 보다 왼쪽)
+  - LD플레이어(컷아웃 없음, -0.085W): 전투력 x 27.5%~66.0%, y 7.2%~14.0% of W / 단계(일반) x 31.0%~69.0%, y 41.0%~47.8% of W (2026-12-21 LD 스크린샷 실측, 게임 폭 468px: 전투력 "2T 183G 992M 838K" 글자 x 133..264 · y 47..57 / 단계 "차원의 이면 26단계 반복 중…" 글자 x 171..294 · y 202..213 / 순위 배지 "349th" 끝 124 / 축복 배지 시작 330)
+  - 태블릿(갤탭 S7 FE 10:16, v8.0 — 2026-12-22 갤탭 화면 사진 실측, 논리 1280×2048 기준 W 비율): 전투력 x 25.6%~66.0%, y 7.0%~14.0% of W (글자 x 0.282~0.513W · y 0.092~0.109W · 순위 배지 350th 끝 0.226W · 축복 배지 시작 0.737W) / 단계(일반) x 33.0%~66.5%, y 37.6%~43.6% of W (글자 x 0.416~0.621W · y 0.394~0.412W · 위 버튼 "차원 보스 소환" 끝 0.373W). 태블릿 보스 HUD는 추정값(폰 STB·보스 박스를 -0.085W y 이동)
   - 단계 문구(일반): x 33.0%~67.0%, y 50.58%~56.23% of W → 픽셀 (315,483)-(640,537)
   - 단계 문구(보스): x 38.5%~60.5%, y 41.0%~45.2% of W → 픽셀 (367,391)-(577,431)  (보스 HP 바 아래)
   - 보스 감지 박스: 배지 x 20.5%~28.0%, y 32.7%~40.0% of W / HP 바 x 28.3%~80.0%, y 37.2%~39.6% of W
@@ -734,6 +755,7 @@
   - 카드 구성: `cardGuildRaid` — `switchGuildRaidAuto` + `tvGuildRaidStatus`(최근 상태 · 완료 횟수) + `btnGuildRaidStop` + 시작 위치 안내(입장 화면 / BATTLE OVER! 화면) · 오버레이 `토벌전: ON/OFF` + `최근 토벌전: ...`
 - v7.7 토벌기록목록·권한3단계: `GuildRaidBotEngine.ScoreEntry` · `HISTORY_MAX 200` · `nextMinScore` · `parseHistory`/`encodeHistory`/`appendHistory` · `formatTimeHHmm` · `formatHistoryText` · `formatStatsCopyText` · `Prefs.KEY_GUILD_RAID_SCORE_MIN`/`KEY_GUILD_RAID_SCORE_HISTORY` · `recordGuildRaidScore` · `clearGuildRaidStats` · `MainActivity` `onResume` · `cardPermissionSteps`(1단계 다른 앱 위에 표시 → 2단계 제한된 설정 허용 `btnStep2Details` → 3단계 접근성 `btnAccessibility`) · `svGuildRaidHistory`/`tvGuildRaidHistory` · `btnGuildRaidCopyStats` (`verify.py` 20장(v7.7) 블록 + Kotlin 단위 테스트 21개 추가)
 - v7.8 6시X·알바배지·정찰진행중·LD속도: `CrumbsBotEngine.isAutoModalScoutBusy` · `hasScoutInProgressHint` · `classifyScreen` 사용중입니다 → AUTO_MODAL · `PartTimeBotEngine.SCOUT_SLOTS 4` / `MapAction` / `planMapAction` · `OverlayService` `OCR_MAX_WIDTH 720` · `limitOcrWidth` · `faOcrInfo`/`ptOcrInfo` · `faTapBottomClose`(6시 X 좌표 진단 로그) · `PANEL_CLOSE_WAIT` ↩ 폴백 · `PtState.DIAMOND_WAIT` · `ptScanMapDiamonds`/`ptTryNextDiamond`/`ptOnDiamondOcr`/`ptOnDiamondWait`/`ptClearDiamonds`/`ptOnMapNoDiamond` · `ptMapWaitUntil`/`ptScoutModalBusy` · `PT_SCOUT_RECHECK_MS` · `PT_MAP_UNKNOWN_RECHECK_MS` · `scanBadgeCandidates(image, diagTag)` · `setOverlayCaptureHidden` 알약까지 숨김 · **쟁탈전 수거 1분 블라인드 터치(OCR 없음: 돈→보상 받기→6시 X, `crumbsMapPixelState`, `CRUMBS_CLAIM_SETTLE_MS 1200`, `CRUMBS_CLOSE_RETRY_MS 800`, `Prefs.DEFAULT_CRUMBS_INTERVAL_MIN 1`, `CRUMBS_INTERVAL_CHOICES (1,5,10,20,30,60)`, `migrateCrumbsIntervalV2`, `CRUMBS_TICK_MS 5000`, FA 도 `faBlindCollectClaim`/`faBlindCollectClose`/`faBlindCollectCloseCheck`)** — `verify.py` 21장(v7.8) 블록 + Kotlin 단위 테스트 15개 추가
+- v8.0 갤탭 HUD 밴드·흰 글자 이진화·끝 단위 복구: `HudBands.kt` `CP_TAB_*`(0.256~0.660 × 0.070~0.140W) · `ST_TAB_*`(0.330~0.665 × 0.376~0.436W) · `CP_X1`/`CP_LD_X1` 0.660 · `cpBand(shiftW, tablet)`/`stageBand(shiftW, bossHud, tablet)` · `OverlayService` `tabletHud = tabletProfileNow()` · `WHITE_TEXT_MIN 150` · `whiteTextCrop(src, threshold)` · 전투력 크롭 `upscale2x(whiteTextCrop(cpCrop))` · `hudShiftLabel` 태블릿 분기 · `CpParser` `lastUnitMult` 꼬리 숫자(끝 단위 누락 복구: `2T 329G 495M 562` → 562K) — `verify.py` 23장(v8.0) 블록 + Kotlin 단위 테스트 39개 추가 (`CpParserTest` 44 · `HudBandsTest` 63 → 총 842개)
 - v7.9 LD 상단 HUD 보정: `HudBands.kt`(순수 Kotlin) — `SHIFT_PHONE 0.0` · `SHIFT_NO_CUTOUT -0.085` · `CP_X1 0.600` · `CP_LD_*`(0.275~0.600 × 0.072~0.140W) · `ST_LD_*`(0.310~0.690 × 0.410~0.478W) · `cpBand`/`stageBand`/`bossIconBand`/`bossHpBand`/`bossNameBand` · `normalizeShift`/`otherShift` · `HudShiftTracker`(`shouldProbeAlt` · `onHit` · `onMiss` · `PROBE_EVERY_MISSES 4` · `MISSES_BEFORE_REPROBE 12`) · `Prefs.KEY_HUD_SHIFT_W`/`KEY_HUD_SHIFT_CONFIRMED`/`hudShiftW`/`hudShiftConfirmed` · `OverlayService` `hudShift` · `HudOcrBatch`/`startHudPhase`/`onHudTaskDone`/`onHudPhaseDone`/`recycleBatch`/`parseCpValue`/`applyCpValue`/`applyStageValue`/`hudShiftLabel` · `detectBoss(image, shiftW)` · `CpParser` `UNIT_TOKEN` (?![A-Z]) — `verify.py` 22장(v7.9) 블록 + Kotlin 단위 테스트 68개 추가 (`CpParserTest` 28 · `HudBandsTest` 40)
 - v7.6 토벌점수·알바자격·오류복귀·다이아보호: `GuildRaidBotEngine.parseResultScore`(큰 콤마 정수 · OCR 0/1 보정) · `averageScore` / `formatStatsSummary` · `Prefs.KEY_GUILD_RAID_SCORE_*`(영구 누적 · `resetGuildRaidScoreStats` 는 `기록 초기화` 버튼만) · `PartTimeBotEngine.parseRequirementLines`(SELECT 전체 OCR 폴백 · 머리글 1줄일 때 0.637~0.665W 로 내려오는 `ptHeaderBox` 보정) · `ptErrorRecover`(하단 주황 ↩/시스템 뒤로가기 최대 2회 → 의뢰 지도 · `FA_CHAIN_FAIL_COOLDOWN_MS 30000`) · `CrumbsBotEngine.isOwnMiningPin`(핀 영역 노랑/흑색 비율) · `hasDiamondCostWarning` / `hasDiamondConfirmPopup` / `PrepAction.TICKET_UNREAD` / `PrepAction.DIAMOND_GUARD`(티켓 0/10 · 미판독 · 다이아 문구 → 절대 공격 안 함)
 - v7.5 일괄수거·PREP·정찰·알바 완전수정: `CrumbsBotEngine.parseScoutCount`(`/` 빠진 `O4`·`04`·`I4`·`14`~`44`, 단독 `O` → 0 · `(?<!\d)` 가드) · `parseAccumulatedHours`(`N시간 M분 누적`) · `parseTickets`(`50/50` 건너뜀) · `parsePrepPanel`/`PrepInfo`/`decidePrep`/`PrepAction` · `isMoneyBankPixel`/`isMoneyGoldPixel`/`moneyMinPixels` · `classifyScreen` 급지·여유 MAP · `PartTimeBotEngine` POSTER `한정판굿즈`·`의로L용` · `OverlayService` `faTapSlotAt`/`scanMoneySlot`/`MoneyPoint` (돈 아이콘 1회 탭) · `FA_HOURS_*`(x 0.60~0.97W · 아래 1.11~0.985W) · `FA_ENEMY_*`(0.83~0.76) · `FA_MY_*`(0.46~0.395) · `FA_TICKET_*`(0.325~0.235) · `FA_PREP_PANEL_*`(1.13~0.18) · `FA_SCOUT_*`(0~0.34W · 0.302~0.221) · `FA_CHAIN_DIAMOND_DX 0.085` · `FA_CHAIN_WAIT_MS 1800` · `MONEY_BAND_*`(0.35~0.25W) · `raw prep …` 진단 로그 — `verify.py` 18장(v7.5) 블록 + Kotlin 단위 테스트 25개 추가(`run_engine_tests.sh`)

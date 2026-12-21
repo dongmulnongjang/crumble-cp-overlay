@@ -1,7 +1,7 @@
 package com.chunseongjun.crumbleoverlay
 
 /**
- * HudBands / HudShiftTracker(순수 Kotlin, Android 의존 없음) 단위 테스트 — v7.9.
+ * HudBands / HudShiftTracker(순수 Kotlin, Android 의존 없음) 단위 테스트 — v8.0.
  * 실행: scratch/crumble-overlay/run_engine_tests.sh  (kotlinc + JVM)
  *
  * 실측 기준:
@@ -10,6 +10,9 @@ package com.chunseongjun.crumbleoverlay
  *      전투력 "2T 183G 992M 838K": 글자 x 133..264 (0.284..0.564W) · y 47..57 (0.100..0.122W)
  *      단계   "차원의 이면 26단계 반복 중…": 글자 x 171..294 (0.365..0.628W) · y 202..213 (0.432..0.455W)
  *      왼쪽 순위 배지 "349th" 끝: x 124 (0.265W)
+ *  - 갤탭 S7 FE 화면 사진(2026-12-22, 1536×2048 → 논리 1280×2048, W=1280): 화면 왼쪽 x≈78 · 폭 ≈1485px(비 1.16)
+ *      전투력 "2T 329G 495M 562K": 글자 x 0.282..0.513W · y 0.092..0.109W (배지 350th 끝 0.226W · 축복 배지 시작 0.737W)
+ *      단계   "차원의 이면 26단계 반복 중…": 글자 x 0.416..0.621W · y 0.394..0.412W (알약 배경 0.388..0.415W)
  */
 private var passed = 0
 private var failed = 0
@@ -51,11 +54,11 @@ fun main() {
         H.otherShift(0.02) == -0.085 && H.otherShift(-0.2) == 0.0)
     t("isNoCutout: 0.0 → false · -0.085 → true", !H.isNoCutout(0.0) && H.isNoCutout(-0.085))
 
-    // ---- 2. 폰(컷아웃 있음) 밴드 — v1~v8 그대로, CP_X1 만 0.555 → 0.600 ----
-    t("cpBand(0.0) = x 0.275..0.600 · y 0.1675..0.2251 (y 는 v1~v8 그대로)",
-        boxNear(H.cpBand(0.0), 0.275, 0.1675, 0.600, 0.2251))
-    t("CP_X1 0.600 > 옛 0.555 (긴 전투력 마지막 K 잘림 방지)",
-        H.CP_X1 == 0.600 && H.CP_X1 > 0.555)
+    // ---- 2. 폰(컷아웃 있음) 밴드 — v1~v8 그대로, CP_X1 만 0.555 → 0.600 → 0.660 ----
+    t("cpBand(0.0) = x 0.275..0.660 · y 0.1675..0.2251 (y 는 v1~v8 그대로)",
+        boxNear(H.cpBand(0.0), 0.275, 0.1675, 0.660, 0.2251))
+    t("CP_X1 0.660 > 옛 0.555·0.600 (긴 전투력 마지막 K 잘림 방지)",
+        H.CP_X1 == 0.660 && H.CP_X1 > 0.600 && H.CP_X1 > 0.555)
     t("stageBand(0.0, false) = x 0.330..0.670 · y 0.5058..0.5623 (v1~v8 그대로)",
         boxNear(H.stageBand(0.0, false), 0.330, 0.5058, 0.670, 0.5623))
     t("stageBand(0.0, true) = x 0.385..0.605 · y 0.410..0.452 (보스 STB · v1~v8 그대로)",
@@ -68,8 +71,8 @@ fun main() {
         boxNear(H.bossNameBand(0.0), 0.276, 0.333, 0.509, 0.372))
 
     // ---- 3. 컷아웃 없음(LD플레이어) 밴드 — 실측 글자를 충분히 덮는다 ----
-    t("cpBand(-0.085) = x 0.275..0.600 · y 0.072..0.140",
-        boxNear(H.cpBand(-0.085), 0.275, 0.072, 0.600, 0.140))
+    t("cpBand(-0.085) = x 0.275..0.660 · y 0.072..0.140",
+        boxNear(H.cpBand(-0.085), 0.275, 0.072, 0.660, 0.140))
     t("stageBand(-0.085, false) = x 0.310..0.690 · y 0.410..0.478",
         boxNear(H.stageBand(-0.085, false), 0.310, 0.410, 0.690, 0.478))
 
@@ -92,8 +95,8 @@ fun main() {
         phoneSt[1] > 213 || phoneSt[3] < 202)
     t("옛 CP_X1 0.555 로 LD 글자(끝 264px)를 자르면 마지막이 잘린다: 0.555×468 = ${(0.555 * W).toInt()} < 264",
         (0.555 * W).toInt() < 264 && ldCp[2] >= 264)
-    t("폰 실측(955×2048): 옛 CP_X1 0.555 픽셀 = ${(0.555 * 955).toInt()} · 새 0.600 픽셀 = ${(0.600 * 955).toInt()} (글자 끝 0.541W=517px 보다 큼)",
-        (0.555 * 955).toInt() == 530 && (0.600 * 955).toInt() == 573 && 517 < 573)
+    t("폰 실측(955×2048): 옛 CP_X1 0.555 픽셀 = ${(0.555 * 955).toInt()} · v8.0 0.660 픽셀 = ${(0.660 * 955).toInt()} (글자 끝 0.541W=517px 보다 큼)",
+        (0.555 * 955).toInt() == 530 && (0.660 * 955).toInt() == 630 && 517 < 630)
 
     // ---- 5. 보스 HUD 박스는 y 만 shiftW 만큼 움직인다 ----
     t("bossIconBand(-0.085) = 0.205..0.280 × 0.242..0.315 (y 만 -0.085)",
@@ -159,6 +162,63 @@ fun main() {
     trBack.onMiss(); trBack.onMiss(); trBack.onMiss()
     t("전환 왕복: -0.085 확정 뒤 0.0 성공 → switched=true · 0.0 확정",
         trBack.onHit(0.0) && trBack.shiftW() == 0.0 && trBack.isConfirmed() && trBack.failedStreak() == 0)
+
+    // ---- 7. v8.0: CP_X1 0.660 확대 (폰·LD·태블릿 공통) ----
+    t("CP_X1 0.660 · CP_LD_X1 0.660 (v8.0: 0.600 → 0.660)",
+        H.CP_X1 == 0.660 && H.CP_LD_X1 == 0.660 && H.CP_X1 > 0.600)
+    t("cpBand(0.0) = x 0.275..0.660 · y 0.1675..0.2251 (폰 y 그대로 · 오른쪽만 확대)",
+        boxNear(H.cpBand(0.0), 0.275, 0.1675, 0.660, 0.2251))
+    t("cpBand(-0.085) = x 0.275..0.660 · y 0.072..0.140 (LD)",
+        boxNear(H.cpBand(-0.085), 0.275, 0.072, 0.660, 0.140))
+    t("폰 0.660×955 = ${(0.660 * 955).toInt()}px < 축복 배지 시작 0.703W=${(0.703 * 955).toInt()}px (안 겹침)",
+        (0.660 * 955).toInt() == 630 && 630 < (0.703 * 955).toInt())
+    t("LD 0.660×468 = ${(0.660 * 468).toInt()}px < 축복 배지 시작 0.705W=${(0.705 * 468).toInt()}px (안 겹침)",
+        (0.660 * 468).toInt() == 308 && 308 < (0.705 * 468).toInt())
+    t("LD 최대 자릿수 999T 999G 999M 999K 도 0.660W 안: 0.284W + 19자×0.0175W = 0.617W < 0.660W",
+        0.284 + 19 * 0.0175 < 0.660)
+    t("LD 전투력 글자 끝 264px < 0.660×468=308px (여유 ${308 - 264}px)",
+        264 < (0.660 * 468).toInt())
+    t("폰 전투력 글자 끝 517px < 0.660×955=630px (여유 ${630 - 517}px)",
+        517 < (0.660 * 955).toInt())
+
+    // ---- 8. v8.0: 갤탭 S7 FE(10:16) 전용 밴드 ----
+    t("CP_TAB = x 0.256..0.660 · y 0.070..0.140",
+        boxNear(H.cpBand(0.0, true), 0.256, 0.070, 0.660, 0.140))
+    t("cpBand(-0.085, tablet=true) 도 같은 태블릿 밴드 (shift 무관)",
+        boxNear(H.cpBand(-0.085, true), 0.256, 0.070, 0.660, 0.140))
+    t("ST_TAB = x 0.330..0.665 · y 0.376..0.436",
+        boxNear(H.stageBand(0.0, false, true), 0.330, 0.376, 0.665, 0.436))
+    t("stageBand(-0.085, false, tablet=true) 도 같은 태블릿 밴드",
+        boxNear(H.stageBand(-0.085, false, true), 0.330, 0.376, 0.665, 0.436))
+    t("태블릿 보스 단계는 STB 를 shift(-0.085) 로만 옮긴 값 그대로 (실측 전 추정 · 회귀 없음)",
+        boxNear(H.stageBand(-0.085, true, true), 0.385, 0.325, 0.605, 0.367))
+    t("tablet=false 는 v7.9 와 같다: cpBand(0.0, false) · stageBand(0.0, false, false)",
+        boxNear(H.cpBand(0.0, false), 0.275, 0.1675, 0.660, 0.2251) &&
+            boxNear(H.stageBand(0.0, false, false), 0.330, 0.5058, 0.670, 0.5623))
+
+    val TW = 1280   // 갤탭 화면 사진 → 논리 1280×2048
+    val tabCp = px(H.cpBand(-0.085, true), TW)
+    t("태블릿 전투력 밴드 px $tabCp 가 글자 (361,118)-(657,139) 를 여유 있게 덮음 (좌 ${361 - tabCp[0]}px · 우 ${tabCp[2] - 657}px)",
+        covers(tabCp, 361, 118, 657, 139, 8) && 361 - tabCp[0] >= 20 && tabCp[2] - 657 >= 20)
+    t("태블릿 전투력 밴드 왼쪽 ${tabCp[0]}px 은 순위 배지 350th 끝 ${(0.226 * TW).toInt()}px 보다 오른쪽",
+        tabCp[0] > (0.226 * TW).toInt())
+    t("태블릿 전투력 밴드 오른쪽 ${tabCp[2]}px 은 축복 배지 시작 ${(0.737 * TW).toInt()}px 보다 왼쪽 (여유 ${(0.737 * TW).toInt() - tabCp[2]}px)",
+        tabCp[2] < (0.737 * TW).toInt())
+    t("태블릿 전투력 밴드 위쪽 ${tabCp[1]}px 은 'Lv.331 누렁이' 끝 0.067W=${(0.067 * TW).toInt()}px 보다 아래",
+        tabCp[1] > (0.067 * TW).toInt())
+    t("태블릿 전투력 밴드 아래쪽 ${tabCp[3]}px 은 버프 아이콘 시작 0.154W=${(0.154 * TW).toInt()}px 보다 위",
+        tabCp[3] < (0.154 * TW).toInt())
+
+    val tabSt = px(H.stageBand(-0.085, false, true), TW)
+    t("태블릿 단계 밴드 px $tabSt 가 글자 (532,505)-(795,528) 를 여유 있게 덮음 (위 ${505 - tabSt[1]}px · 아래 ${tabSt[3] - 528}px)",
+        covers(tabSt, 532, 505, 795, 528, 8) && 505 - tabSt[1] >= 20 && tabSt[3] - 528 >= 20)
+    t("태블릿 단계 밴드 위쪽 ${tabSt[1]}px 은 '차원 보스 소환' 버튼 끝 0.373W=${(0.373 * TW).toInt()}px 아래에서 시작",
+        tabSt[1] >= (0.373 * TW).toInt())
+    val ldStTab = px(H.stageBand(-0.085, false, false), TW)
+    t("옛 LD 단계 밴드 px $ldStTab 는 태블릿 단계 글자(505..528) 중심 516px 을 못 덮는다 (y0 ${ldStTab[1]}px ≥ 0.410W=524px) — 태블릿에서 '단계 인식 중…' 원인",
+        ldStTab[1] >= 524 && !(ldStTab[1] <= 516 && ldStTab[3] >= 516))
+    t("옛 LD 전투력 밴드(CP_X1 0.600 → 768px)는 태블릿 전투력 글자 끝 657px 을 이미 덮었다 — 컷:- 는 단계 미인식 때문",
+        657 < (0.600 * TW).toInt() && 657 < (0.660 * TW).toInt())
 
     println()
     println("HudBands tests: passed=$passed failed=$failed")

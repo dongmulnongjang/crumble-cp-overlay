@@ -54,6 +54,9 @@ object CpParser {
     /**
      * "1T 17G 260M 264K" -> 1017260264000
      * 단위 토큰이 없으면 콤마가 들어간 순수 숫자("1,017,260,264,000")도 받는다.
+     * v8.0: 마지막 단위를 놓친 꼬리 숫자 — "2T 329G 495M 562"(갤탭 실측, 끝 K 누락)처럼
+     *   K 보다 큰 단위(M·G·T)로 끝난 뒤 단위 없는 1~3자리 숫자가 붙으면 같은 자릿수의 다음 묶음
+     *   (M 뒤 → K, G 뒤 → M, T 뒤 → G)으로 본다. K 까지 읽힌 꼬리("…704K 800")는 그대로 800.
      * 읽을 수 없으면 null.
      */
     fun parseCp(text: String): Double? {
@@ -63,6 +66,7 @@ object CpParser {
         var total = 0.0
         var unitTokens = 0
         var lastEnd = -1
+        var lastUnitMult = 1.0
         for (match in UNIT_TOKEN.findAll(norm)) {
             val num = match.groupValues[1].toDoubleOrNull() ?: continue
             val mult = unitMultiplier(match.groupValues[2])
@@ -70,12 +74,14 @@ object CpParser {
             total += num * mult
             unitTokens++
             lastEnd = match.range.last + 1
+            lastUnitMult = mult
         }
         if (unitTokens > 0) {
             if (lastEnd in 0 until norm.length) {
                 val tail = TAIL_NUMBER.find(norm.substring(lastEnd))
                 if (tail != null) {
-                    total += (tail.groupValues[1].toDoubleOrNull() ?: 0.0)
+                    val tailVal = tail.groupValues[1].toDoubleOrNull() ?: 0.0
+                    total += if (lastUnitMult > 1e3) tailVal * (lastUnitMult / 1e3) else tailVal
                 }
             }
             val rounded = total.roundToLong()

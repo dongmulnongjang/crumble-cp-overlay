@@ -324,6 +324,10 @@ class OverlayService : Service() {
         // v7.8: 전체 판별 OCR 비트맵 최대 폭 — LD플레이어(1080x2316)에서 OCR 1회 10~13초를 줄인다
         //   (1080 폭 전체 화면 1037x2235 → 720x1552 로 줄여 ML Kit 입력 픽셀을 약 절반으로)
         private const val OCR_MAX_WIDTH = 720
+        // v8.0: 전투력 글자(흰색) 이진화 기준 — min(R,G,B) 가 이 값보다 밝으면 흰 글자로 본다.
+        //   갤탭 실측: "2T 329G 495M 562K" 뒤쪽이 밝은 얼음 결정 위에 겹치면 ML Kit 이 끝 'K' 를 놓쳤다.
+        //   흰 글자(≒240,240,240)는 통과, 얼음·마법진(파랑·청록)이나 노란 숫자는 한 채널이 낮아 지워진다.
+        private const val WHITE_TEXT_MIN = 150
         // v7.8: 정찰 진행 중 재확인 간격 (정찰 슬롯 쿨다운 10분 ÷ 3 ≒ 3분 20초)
         private const val PT_SCOUT_RECHECK_MS = PT_SCOUT_COOLDOWN_MS / 3
         // v7.8: 정찰 현황 판독 불가 재확인 간격
@@ -1584,9 +1588,12 @@ class OverlayService : Service() {
         var bossNameBitmap: Bitmap? = null
         // v7.9: 상단 HUD 위치(폰 0.0 / 컷아웃 없음 -0.085W). 아직 확정 전이면 반대 밴드도 함께 잘라 두고
         //       지금 밴드가 실패했을 때만 반대 밴드를 OCR 한다. 반대 밴드에서 한 번 읽히면 그 위치로 확정 → 이후 추가 OCR 0.
-        val shiftW = hudShift.shiftW()
+        // v8.0: 갤탭 S7 FE(10:16)는 HudBands 의 태블릿 전용 밴드를 쓴다 (세로 UI 가 압축돼 단계 알약이 0.39W).
+        //   태블릿은 위쪽 컷아웃이 없으므로 shiftW 를 -0.085 로 고정하고 반대 밴드 탐색은 하지 않는다.
+        val tabletHud = tabletProfileNow()
+        val shiftW = if (tabletHud) HudBands.SHIFT_NO_CUTOUT else hudShift.shiftW()
         val altShiftW = hudShift.altShiftW()
-        val probeAlt = hudShift.shouldProbeAlt()
+        val probeAlt = !tabletHud && hudShift.shouldProbeAlt()
         var frameShiftW = shiftW
         var tryAltBand = probeAlt
         var altCpBitmap: Bitmap? = null
@@ -1623,12 +1630,12 @@ class OverlayService : Service() {
                 }
             }
 
-            val cpBox = HudBands.cpBand(frameShiftW)
+            val cpBox = HudBands.cpBand(frameShiftW, tabletHud)
             val cpX0 = (cpBox[0] * w).toInt()
             val cpY0 = (cpBox[1] * w).toInt()
             val cpX1 = (cpBox[2] * w).toInt()
             val cpY1 = (cpBox[3] * w).toInt()
-            val stBox = HudBands.stageBand(frameShiftW, bossNow)
+            val stBox = HudBands.stageBand(frameShiftW, bossNow, tabletHud)
             val stX0 = (stBox[0] * w).toInt()
             val stY0 = (stBox[1] * w).toInt()
             val stX1 = (stBox[2] * w).toInt()
@@ -1654,21 +1661,23 @@ class OverlayService : Service() {
             }
             // v7.9: 반대 밴드 후보 (지금 밴드가 실패했을 때만 OCR)
             val altCpCrop = if (tryAltBand) {
-                val ab = HudBands.cpBand(altShiftW)
+                val ab = HudBands.cpBand(altShiftW, tabletHud)
                 cropBand(image, (ab[0] * w).toInt(), (ab[1] * w).toInt(), (ab[2] * w).toInt(), (ab[3] * w).toInt())
             } else {
                 null
             }
             val altStCrop = if (tryAltBand) {
-                val ab = HudBands.stageBand(altShiftW, bossNow)
+                val ab = HudBands.stageBand(altShiftW, bossNow, tabletHud)
                 cropBand(image, (ab[0] * w).toInt(), (ab[1] * w).toInt(), (ab[2] * w).toInt(), (ab[3] * w).toInt())
             } else {
                 null
             }
-            if (cpCrop != null) cpBitmap = upscale2x(cpCrop)
+            // v8.0: 전투력 크롭만 흰 글자 이진화(whiteTextCrop) 후 2배 확대. 밝은 배경 위 글자도 놓치지 않는다.
+            //   단계 크롭은 '26' 이 노란색이라 min(R,G,B) 이 낮아 지워지므로 이진화하지 않는다.
+            if (cpCrop != null) cpBitmap = upscale2x(whiteTextCrop(cpCrop))
             if (stCrop != null) stageBitmap = upscale2x(stCrop)
             if (bnCrop != null) bossNameBitmap = upscale2x(bnCrop)
-            if (altCpCrop != null) altCpBitmap = upscale2x(altCpCrop)
+            if (altCpCrop != null) altCpBitmap = upscale2x(whiteTextCrop(altCpCrop))
             if (altStCrop != null) altStageBitmap = upscale2x(altStCrop)
         } catch (t: Throwable) {
             Log.w(TAG, "crop failed", t)
@@ -2058,6 +2067,36 @@ class OverlayService : Service() {
         return bitmap
     }
 
+    /**
+     * v8.0: 전투력 글자(흰색)만 남기는 이진화 — 흰 글자는 흰색, 나머지는 검정.
+     *  갤탭 S7 FE 실측(2026-12-22): "2T 329G 495M 562K" 의 뒤쪽 글자가 밝은 얼음 결정 위에 겹치면
+     *  ML Kit 이 끝의 'K' 를 놓쳐 "2T 329G 495M 562" 로 읽었다. 흰 글자는 R·G·B 가 모두 밝고
+     *  얼음·마법진 배경은 한 채널(R)이 낮으므로 min(R,G,B) > WHITE_TEXT_MIN 인 픽셀만 남기면
+     *  폰·LD·갤탭 모두 글자만 깨끗하게 떨어진다. (단계 글자의 노란 숫자는 min 이 낮아 지워지므로
+     *  단계 크롭에는 쓰지 않는다.) 원본 비트맵은 재활용한다.
+     */
+    private fun whiteTextCrop(src: Bitmap, threshold: Int = WHITE_TEXT_MIN): Bitmap {
+        val w = src.width
+        val h = src.height
+        val px = IntArray(w * h)
+        src.getPixels(px, 0, w, 0, 0, w, h)
+        for (i in px.indices) {
+            val c = px[i]
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            val mn = if (r < g) (if (r < b) r else b) else (if (g < b) g else b)
+            px[i] = if (mn > threshold) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(px, 0, w, 0, 0, w, h)
+        try {
+            src.recycle()
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
     /** OCR 정확도를 높이기 위해 2배로 키운다. */
     private fun upscale2x(src: Bitmap): Bitmap {
         val w = src.width * 2
@@ -2236,9 +2275,10 @@ class OverlayService : Service() {
         busy = false
     }
 
-    /** 진단 로그용 상단 HUD 위치 이름 */
+    /** 진단 로그용 상단 HUD 위치 이름 (v8.0: 태블릿 전용 밴드 포함) */
     private fun hudShiftLabel(shiftW: Double): String =
-        if (HudBands.isNoCutout(shiftW)) "컷아웃 없음(LD플레이어형 -0.085W)"
+        if (tabletProfileNow()) "태블릿(갤탭 10:16) 전용"
+        else if (HudBands.isNoCutout(shiftW)) "컷아웃 없음(LD플레이어형 -0.085W)"
         else "폰(컷아웃 있음 0.0W)"
 
     /** v7.9: 전투력 값 반영 (전 onCpText 의 몸통) */
